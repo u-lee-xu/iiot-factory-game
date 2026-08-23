@@ -128,21 +128,28 @@ export function openSnake(cfg, onComplete) {
     else if(e.key==='Escape') closeGame(false);
   }
   document.addEventListener('keydown', kd);
-  // 触摸/鼠标滑动：pointermove 实时转向（不必等抬手），阈值触发，可连续滑动连续转向
+  // 触摸/鼠标滑动：用 touch+mouse（iOS/微信兼容最稳），实时转向，阈值触发，可连续滑动连续转向
   let swipeStart=null, swipeActive=false;
-  cv.addEventListener('pointerdown', e=>{ if(quizLock) return; swipeActive=true; swipeStart={x:e.clientX,y:e.clientY}; });
-  cv.addEventListener('pointermove', e=>{
+  function startSwipe(x,y){ swipeActive=true; swipeStart={x:x,y:y}; }
+  function onSwipe(x,y){
     if(!swipeActive || !swipeStart || quizLock) return;
-    const dx=e.clientX-swipeStart.x, dy=e.clientY-swipeStart.y;
+    const dx=x-swipeStart.x, dy=y-swipeStart.y;
     const T=24;   // 转向阈值(px)，超过即转
     if(Math.abs(dx)<T && Math.abs(dy)<T) return;
     if(Math.abs(dx)>Math.abs(dy)) nextDir={x:Math.sign(dx),y:0};
     else nextDir={x:0,y:Math.sign(dy)};
-    swipeStart={x:e.clientX,y:e.clientY};   // 允许连续滑动连续转向
-    e.preventDefault();
-  });
-  cv.addEventListener('pointerup', e=>{ swipeActive=false; swipeStart=null; });
-  cv.addEventListener('pointercancel', e=>{ swipeActive=false; swipeStart=null; });
+    swipeStart={x:x,y:y};   // 允许连续滑动连续转向
+  }
+  function endSwipe(){ swipeActive=false; swipeStart=null; }
+  // 触摸（移动端：iOS Safari / 微信 / Android）
+  cv.addEventListener('touchstart', function(e){ if(quizLock) return; var t=e.touches[0]; if(t) startSwipe(t.clientX,t.clientY); }, { passive:false });
+  cv.addEventListener('touchmove', function(e){ e.preventDefault(); var t=e.touches[0]; if(t) onSwipe(t.clientX,t.clientY); }, { passive:false });
+  cv.addEventListener('touchend', endSwipe);
+  cv.addEventListener('touchcancel', endSwipe);
+  // 鼠标（桌面）
+  cv.addEventListener('mousedown', function(e){ if(quizLock) return; startSwipe(e.clientX,e.clientY); });
+  cv.addEventListener('mousemove', function(e){ onSwipe(e.clientX,e.clientY); });
+  window.addEventListener('mouseup', endSwipe);
 
   // ================= 食物（对数驱动：引导"先吃蓝、再找对应黄配对"）=================
   // 目标对数：初期 1 对（1 蓝 + 1 对应黄）→ 配对越多场上对数越多（最多 4 对）
@@ -553,7 +560,7 @@ export function openSnake(cfg, onComplete) {
       overlay.innerHTML=''; overlay.appendChild(res);
     },300);
   }
-  function cleanup(){ cancelAnimationFrame(raf); document.removeEventListener('keydown', kd); }
+  function cleanup(){ cancelAnimationFrame(raf); document.removeEventListener('keydown', kd); window.removeEventListener('mouseup', endSwipe); }
   window.snAgain=function(){ cleanup(); overlay.remove(); openSnake(cfg,onComplete); };
   window.snDone=function(){ cleanup(); if(onComplete)onComplete(paired>=WIN); overlay.remove(); window.playAreaMusic(); };
   function closeGame(manual){ if(ended) return; ended=true; cancelAnimationFrame(raf); cleanup(); overlay.remove(); if(manual){ if(onComplete)onComplete(false); window.playAreaMusic(); } }
