@@ -12,10 +12,9 @@ export function tutMark(t){ try{ localStorage.setItem('game_tut_'+t,'1'); }catch
 export function showGameTutorial(type, title, steps, onDone){
   const ov=document.createElement('div');
   ov.className='mm-overlay';
-  ov.innerHTML='<div class="tut-box"><div class="tut-title">'+title+'</div>'+
+  ov.innerHTML='<div class="tut-box"><div class="tut-scroll"><div class="tut-title">'+title+'</div>'+
     steps.map(s=>'<div class="tut-step">'+s+'</div>').join('')+
-    // （去掉“仅首次显示”提示）
-    '<button class="mm-btn primary" id="tutStart" style="margin-top:14px;font-size:16px">开始游戏 →</button></div>';
+    '</div><button class="mm-btn primary" id="tutStart" style="margin:14px auto 0;font-size:16px;display:block">开始游戏 →</button></div>';
   document.body.appendChild(ov);
   ov.querySelector('#tutStart').onclick=()=>{ ov.remove(); tutMark(type); onDone(); };
 }

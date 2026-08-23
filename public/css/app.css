@@ -909,7 +909,8 @@ body:has(.mm-overlay) { overflow: hidden; }
   text-shadow:0 0 8px rgba(255,122,0,.8),0 1px 3px #000;animation:tyComboF .8s ease-out forwards}
 @keyframes tyComboF{0%{transform:translate(-50%,0);opacity:1}100%{transform:translate(-50%,-40px);opacity:0}}
 .ty-result { background: #12121a; border: 2px solid var(--cyan); border-radius: 10px; padding: 30px 44px; max-width: 400px; width: 90%; text-align: center; box-shadow: 0 0 60px rgba(0,188,212,.22); }
-.tut-box { background: #12121a; border: 2px solid var(--amber); border-radius: 12px; padding: 28px 34px; max-width: 460px; width: 92%; text-align: center; box-shadow: 0 0 60px rgba(255,176,0,.2); }
+.tut-box { background: #12121a; border: 2px solid var(--amber); border-radius: 12px; padding: 28px 34px; max-width: 460px; width: 92%; text-align: center; box-shadow: 0 0 60px rgba(255,176,0,.2); max-height: 88vh; max-height: 88dvh; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
+.tut-scroll { overflow-y: auto; -webkit-overflow-scrolling: touch; min-height: 0; }
 .tut-title { font-size: 20px; color: var(--amber); font-weight: bold; margin-bottom: 14px; }
 .tut-step { font-size: 15px; color: var(--text); line-height: 1.7; margin: 6px 0; text-align: left; padding: 8px 12px; background: rgba(0,0,0,.25); border-left: 3px solid var(--cyan); border-radius: 0 6px 6px 0; }
 .tut-step b { color: var(--green); }
@@ -1139,6 +1140,11 @@ body:has(.mm-overlay) { overflow: hidden; }
 
 /* ===== Mobile adaptation ===== */
 @media (max-width: 560px) {
+  /* 教程/新手引导：多分辨率适配，按钮始终可见（内容可滚动） */
+  .tut-box { padding: 16px 12px; width: 96vw; max-height: 90dvh; }
+  .tut-title { font-size: 17px; margin-bottom: 8px; }
+  .tut-step { font-size: 13px; line-height: 1.55; padding: 6px 8px; margin: 4px 0; }
+  .tut-box button { font-size: 15px; }
   .mm-box { padding: 8px; width: min(780px, 98vw); }
   .mm-box.mm-fill { height: 95dvh; max-height: 95dvh; }
   .mm-grid, .mm-stack-grid { gap: 4px; }
