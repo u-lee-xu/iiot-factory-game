@@ -180,7 +180,7 @@ let sortAsc = true;
 const DEFAULT_ASC = { name: true, xp: false, pct: false, login: false };
 
 function $(id) { return document.getElementById(id); }
-function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c])); }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function getToken() { return sessionStorage.getItem('token'); }
 async function api(path, opts={}) {
   const res = await fetch(API + path, {
@@ -202,12 +202,12 @@ function rankForXP(xp) {
   return {name:'实习生',cls:'rank-intern'};
 }
 function studentStats(s) {
-  const check = JSON.parse(s.check || '{}');
-  let xp=0, done=0, total=0;
-  // 简化：直接用已计算好的 xp
-  xp = s.xp || 0;
+  // 后端已把 check 解析为对象（非字符串），兼容两者
+  const check = (typeof s.check === 'string') ? JSON.parse(s.check || '{}') : (s.check || {});
+  const done = Object.keys(check).length;
+  const xp = s.xp || 0;
   const pct = s.completion || 0;
-  return { xp, pct };
+  return { xp, pct, done };
 }
 
 // ===== 仪表盘 =====

@@ -7,14 +7,29 @@ router.use(requireAuth, requireTeacher);
 
 // ===== 学生管理 =====
 router.get('/students', async (req, res) => {
+  const { getContent } = require('./game');
+  const contentRes = getContent();
+  const content = contentRes.ok ? contentRes.data : null;
+  function taskXP(t){ if(t.hidden) return 300; if(t.type==='quiz'&&t.xp<=50) return 50; if(t.xp===0) return 0; return t.xp||100; }
   const students = [];
   for (const s of db.listStudents()) {
     const w = db.getWallet(s.name);
+    const check = JSON.parse(s.check_data || '{}');
+    let xp = 0, done = 0, total = 0;
+    if (content) {
+      content.levels.forEach(lv => {
+        (lv.tasks || []).forEach(t => {
+          if (t.auto) return;
+          total++;
+          const c = check['' + t.id];
+          if (c) { done++; xp += (c && c.half) ? Math.floor(taskXP(t) / 2) : taskXP(t); }
+        });
+      });
+    }
+    const completion = total ? Math.round(done / total * 100) : 0;
     students.push({
-      name: s.name,
+      name: s.name, xp, completion, check, stars: JSON.parse(s.stars_data || '{}'),
       hasPassword: !(await db.isDefaultPassword(s.password)),
-      check: JSON.parse(s.check_data || '{}'),
-      stars: JSON.parse(s.stars_data || '{}'),
       created_at: s.created_at,
       loginCount: s.login_count || 0,
       lastLoginDate: s.last_login_date || '',
