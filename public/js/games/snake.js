@@ -129,15 +129,18 @@ export function openSnake(cfg, onComplete) {
   }
   document.addEventListener('keydown', kd);
   // 触摸/鼠标滑动：用 touch+mouse（iOS/微信兼容最稳），实时转向，阈值触发，可连续滑动连续转向
-  let swipeStart=null, swipeActive=false;
-  function startSwipe(x,y){ swipeActive=true; swipeStart={x:x,y:y}; }
+  let swipeStart=null, swipeActive=false, lastDir=null;
+  function startSwipe(x,y){ swipeActive=true; swipeStart={x:x,y:y}; lastDir=null; }
   function onSwipe(x,y){
     if(!swipeActive || !swipeStart || quizLock) return;
     const dx=x-swipeStart.x, dy=y-swipeStart.y;
-    const T=24;   // 转向阈值(px)，超过即转
+    const T=12;   // 转向阈值(px)降低，触控更灵敏；超过即转
     if(Math.abs(dx)<T && Math.abs(dy)<T) return;
-    if(Math.abs(dx)>Math.abs(dy)) nextDir={x:Math.sign(dx),y:0};
-    else nextDir={x:0,y:Math.sign(dy)};
+    var nd = (Math.abs(dx)>Math.abs(dy)) ? {x:Math.sign(dx),y:0} : {x:0,y:Math.sign(dy)};
+    // 方向变化才转向：同方向滑动不重复触发（更跟手、不易连转过头）
+    if(!lastDir || lastDir.x!==nd.x || lastDir.y!==nd.y){
+      nextDir=nd; lastDir=nd;
+    }
     swipeStart={x:x,y:y};   // 允许连续滑动连续转向
   }
   function endSwipe(){ swipeActive=false; swipeStart=null; }
