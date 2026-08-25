@@ -39,9 +39,9 @@ export function openSnake(cfg, onComplete) {
   const SK = (window.SNAKE_SKINS && window.SNAKE_SKINS[skid]) || (window.SNAKE_SKINS && window.SNAKE_SKINS.default) || { name:'网线青绿', col:'#8cff5e', dark:'#1fa84f', belly:'#b9f6a5', glow:'#00e676', eye:'#ffffff' };
 
   // ================= 世界 / 视口（滚轴大世界）=================
-  const cell = 30;
-  const VIEW_COLS = 28, VIEW_ROWS = 18;
-  const W = VIEW_COLS*cell, H = VIEW_ROWS*cell;      // 画布 840×540
+  const cell = 36;   // 格子更大：蛇/食物/墙整体更醒目
+  let VIEW_COLS = 28, VIEW_ROWS = 18;
+  let W = VIEW_COLS*cell, H = VIEW_ROWS*cell;      // 画布（竖屏按容器自适应）
   let worldW = 52, worldH = 36;                       // 世界：初期小，配对越多逐步扩大
   function worldSizeFor(paired){
     // 地图从小到大：配对越多，世界越大（配合蛇的行进/难度）
@@ -115,7 +115,7 @@ export function openSnake(cfg, onComplete) {
   document.body.appendChild(overlay);
   overlay.querySelector('.mm-close').onclick = () => closeGame(false);
   const cv = document.getElementById('snCanvas'), ctx = cv.getContext('2d');
-  const cw = cv.clientWidth || W; const sf = Math.max(0.6, cw/W);
+  const cw = cv.clientWidth || W; let sf = Math.max(0.6, cw/W);
   const livesEl=document.getElementById('snLives'), scoreEl=document.getElementById('snScore'), termEl=document.getElementById('snTerm'), pairEl=document.getElementById('snPair'), comboEl=document.getElementById('snCombo');
 
   // ================= 输入 =================
@@ -134,7 +134,7 @@ export function openSnake(cfg, onComplete) {
   function onSwipe(x,y){
     if(!swipeActive || !swipeStart || quizLock) return;
     const dx=x-swipeStart.x, dy=y-swipeStart.y;
-    const T=12;   // 转向阈值(px)降低，触控更灵敏；超过即转
+    const T=8;   // 转向阈值(px)，触控更灵敏；超过即转
     if(Math.abs(dx)<T && Math.abs(dy)<T) return;
     var nd = (Math.abs(dx)>Math.abs(dy)) ? {x:Math.sign(dx),y:0} : {x:0,y:Math.sign(dy)};
     // 方向变化才转向：同方向滑动不重复触发（更跟手、不易连转过头）
@@ -563,7 +563,7 @@ export function openSnake(cfg, onComplete) {
       overlay.innerHTML=''; overlay.appendChild(res);
     },300);
   }
-  function cleanup(){ cancelAnimationFrame(raf); document.removeEventListener('keydown', kd); window.removeEventListener('mouseup', endSwipe); }
+  function cleanup(){ cancelAnimationFrame(raf); document.removeEventListener('keydown', kd); window.removeEventListener('mouseup', endSwipe); window.removeEventListener('resize', fitView); }
   window.snAgain=function(){ cleanup(); overlay.remove(); openSnake(cfg,onComplete); };
   window.snDone=function(){ cleanup(); if(onComplete)onComplete(paired>=WIN); overlay.remove(); window.playAreaMusic(); };
   function closeGame(manual){ if(ended) return; ended=true; cancelAnimationFrame(raf); cleanup(); overlay.remove(); if(manual){ if(onComplete)onComplete(false); window.playAreaMusic(); } }
@@ -578,5 +578,21 @@ export function openSnake(cfg, onComplete) {
     catch(e){ console.error('[网线贪吃蛇] 循环异常：', e); }
     raf=requestAnimationFrame(loop);
   }
+  // 移动端竖屏适配：按容器实际宽高自适应可见格子数，让贪吃蛇活动区域填满屏幕（格子保持正方形）
+  function fitView(){
+    const wrap = overlay.querySelector('.canvas-wrap');
+    if(!wrap) return;
+    const cw2 = wrap.clientWidth, ch2 = wrap.clientHeight;
+    if(!cw2 || !ch2) return;
+    if (ch2 > cw2) {   // 竖屏（手机）：多行少列，填满屏幕
+      VIEW_COLS = Math.max(10, Math.floor(cw2 / cell));
+      VIEW_ROWS = Math.max(12, Math.floor(ch2 / cell));
+      W = VIEW_COLS * cell; H = VIEW_ROWS * cell;
+      cv.width = W; cv.height = H;
+    }
+    sf = Math.max(0.6, cv.clientWidth / W);
+  }
+  fitView();
+  window.addEventListener('resize', fitView);
   let raf; raf=requestAnimationFrame(loop);
 }
