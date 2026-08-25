@@ -134,7 +134,7 @@ export function openSnake(cfg, onComplete) {
   function onSwipe(x,y){
     if(!swipeActive || !swipeStart || quizLock) return;
     const dx=x-swipeStart.x, dy=y-swipeStart.y;
-    const T=8;   // 转向阈值(px)，触控更灵敏；超过即转
+    const T=12;   // 转向阈值(px)：适中灵敏，避免过灵敏误触；超过即转
     if(Math.abs(dx)<T && Math.abs(dy)<T) return;
     var nd = (Math.abs(dx)>Math.abs(dy)) ? {x:Math.sign(dx),y:0} : {x:0,y:Math.sign(dy)};
     // 方向变化才转向：同方向滑动不重复触发（更跟手、不易连转过头）
