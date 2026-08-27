@@ -1219,7 +1219,7 @@ function rsSetDir(dx,dy){
 }
 const ROOM_VIEW={workshop:'top',edge_cabinet:'top',control_room:'top',console:'top',
   data_pipe:'side',big_screen:'side',cloud_platform:'top',ai_lab:'top'};
-const TASK_ICON={install_wizard:'install',terminal:'terminal',chain_quiz:'message',quiz:'comment',fill_blank:'edit',sort:'sort',diagnosis_tree:'stethoscope',progress_bar:'chart',scenario_match:'link',code_review:'code',ethics:'balance',drag_classify:'category-management',boss_fight:'swiss'};
+const TASK_ICON={install_wizard:'install',terminal:'terminal',chain_quiz:'message',quiz:'comment',fill_blank:'edit',sort:'sort',diagnosis_tree:'stethoscope',progress_bar:'chart',scenario_match:'link',code_review:'code',ethics:'balance',drag_classify:'category-management',boss_fight:'swiss',config_debug:'gear',log_forensics:'search'};
 function openRoom(id){
   // 锁定检查：前置关卡未完成 → 提示不进入（锁着的房间不能点进去）
   const _idx=content.levels.findIndex(l=>String(l.id)===String(id));

@@ -377,6 +377,7 @@ body{min-height:100dvh;min-height:100vh;overflow-x:hidden}
 </head>
 <body>
 <script src="/js/icons.js"></script>
+<script src="/js/task-icons.js"></script>
 <div id="transit" class="transit"><div class="tr-inner">
   <div class="tr-icon">⚙️</div><div class="tr-bar"><div class="tr-fill"></div></div>
   <div class="tr-text" id="trText">正在进入…</div>
@@ -458,7 +459,7 @@ const RS_COLORS={'H':'#4a3524','h':'#2a1d12','B':'#3d6bd4','b':'#2a4aa0','K':'#e
 const ROOM_VIEW={workshop:'top',edge_cabinet:'top',control_room:'top',console:'top',
   data_pipe:'side',big_screen:'vert',cloud_platform:'top',ai_lab:'top'};
 
-const TASK_ICON={install_wizard:'install',terminal:'terminal',chain_quiz:'message',quiz:'comment',fill_blank:'edit',sort:'sort',diagnosis_tree:'stethoscope',progress_bar:'chart',scenario_match:'link',code_review:'code',ethics:'balance',drag_classify:'category-management',boss_fight:'swiss'};
+const TASK_ICON={install_wizard:'install',terminal:'terminal',chain_quiz:'message',quiz:'comment',fill_blank:'edit',sort:'sort',diagnosis_tree:'stethoscope',progress_bar:'chart',scenario_match:'link',code_review:'code',ethics:'balance',drag_classify:'category-management',boss_fight:'swiss',config_debug:'gear',log_forensics:'search'};
 // 任务图标：按标题关键词关联具体内容，比纯类型图标更贴合
 const TASK_ICON_KEY={
   'ssh':'key','免密':'key','密钥':'key','远程登录':'key','端口转发':'plug','端口监听':'plug','查看端口':'plug',
@@ -472,12 +473,13 @@ const TASK_ICON_KEY={
   'ai':'robot','模型':'robot','机器学习':'robot',
   '安装':'install','vmware':'install','ubuntu':'install','linux':'terminal','命令':'terminal','终端':'terminal','terminal':'terminal',
   '排障':'setting','排查':'setting','诊断':'stethoscope','故障':'setting','定位':'aiming',
-  '回顾':'edit','反思':'edit','伦理':'balance','置信度':'balance',
+  '回顾':'reflect','反思':'reflect','伦理':'balance','置信度':'balance',
   'osi':'sort','排序':'sort','分类':'category-management','匹配':'link','巴别塔':'tower','协议':'send','babel':'tower',
   '边缘':'lightning','云计算':'cloud','数字孪生':'diamond','仿真':'diamond','数据':'memory','缓存':'folder',
   'boss':'swiss','web':'world','nginx':'globe','网页':'world','服务器':'server','hello':'message'
 };
 function taskIconOf(t){
+  if(window.TASK_ICON_BY_ID && t.id && window.TASK_ICON_BY_ID[t.id]) return iconHTML(window.TASK_ICON_BY_ID[t.id]);
   const title=String(t.title||t.name||t.label||'');
   const lower=title.toLowerCase();
   const emojiInTitle=title.match(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
