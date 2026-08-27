@@ -749,8 +749,14 @@ header{display:flex;align-items:center;justify-content:space-between;flex-wrap:w
   .fac-cell .fac-sub{font-size:12px}
 }
 </style>
+<style>
+/* IconPark 线性图标：随 color 着色，1em 缩放 */
+.icn svg{display:block;width:1em;height:1em}
+.icn{display:inline-flex;align-items:center;justify-content:center;color:inherit;line-height:1}
+</style>
 </head>
 <body>
+<script src="/js/icons.js"></script>
 
 <div class="bg"><div class="bg-sky"></div><div class="bg-stars"></div><div class="bg-moon"></div>
   <div class="bg-clouds c1"></div><div class="bg-clouds c2"></div></div>
@@ -1172,12 +1178,12 @@ function openPop(id){
   $('popup').classList.add('show');
 }
 function facPop(kind){
-  const map={game:{icon:'🕹️',name:'游戏房',desc:'集中放置已解锁的小游戏：翻牌、快打、防御战、小蜜蜂、贪吃蛇…'},
-    research:{icon:'📖',name:'研发中心',desc:'术语卡、图鉴、排行榜、成就都在这里查看'},
-    rest:{icon:'🌳',name:'休息区',desc:'长椅、树荫、喷泉。劳逸结合，休息好了答题更快！'},
-    park:{icon:'🅿️',name:'停车场',desc:'厂里的叉车、货车、班车都停这儿。'}};
-  const info=map[kind]||{icon:'🏭',name:'厂区',desc:''};
-  $('popCard').innerHTML=`<div class="pop-head"><span class="big">${info.icon}</span><div class="t"><h2>${info.name}</h2><div class="lvl">厂区设施</div></div><button class="pop-close" onclick="closePop()">✕</button></div>
+  const map={game:{icon:'game',name:'游戏房',desc:'集中放置已解锁的小游戏：翻牌、快打、防御战、小蜜蜂、贪吃蛇…'},
+    research:{icon:'research',name:'研发中心',desc:'术语卡、图鉴、排行榜、成就都在这里查看'},
+    rest:{icon:'rest',name:'休息区',desc:'长椅、树荫、喷泉。劳逸结合，休息好了答题更快！'},
+    park:{icon:'park',name:'停车场',desc:'厂里的叉车、货车、班车都停这儿。'}};
+  const info=map[kind]||{icon:'factory',name:'厂区',desc:''};
+  $('popCard').innerHTML=`<div class="pop-head"><span class="big">${iconHTML(info.icon)}</span><div class="t"><h2>${info.name}</h2><div class="lvl">厂区设施</div></div><button class="pop-close" onclick="closePop()">✕</button></div>
     <div class="pop-narr">${info.desc}</div><button class="pop-enter" onclick="closePop()">好的，了解</button>
     <div class="pop-tip">正式版：游戏房聚合所有小游戏入口，研发中心聚合术语/图鉴/排行榜</div>`;
   $('popup').classList.add('show');
@@ -1213,7 +1219,7 @@ function rsSetDir(dx,dy){
 }
 const ROOM_VIEW={workshop:'top',edge_cabinet:'top',control_room:'top',console:'top',
   data_pipe:'side',big_screen:'side',cloud_platform:'top',ai_lab:'top'};
-const TASK_ICON={install_wizard:'🖥️',terminal:'⌨️',chain_quiz:'💬',quiz:'💬',fill_blank:'✍️',sort:'🔀',diagnosis_tree:'🩺',progress_bar:'📊',scenario_match:'🔗',code_review:'📝',ethics:'⚖️',drag_classify:'🗂️',boss_fight:'💥'};
+const TASK_ICON={install_wizard:'install',terminal:'terminal',chain_quiz:'message',quiz:'comment',fill_blank:'edit',sort:'sort',diagnosis_tree:'stethoscope',progress_bar:'chart',scenario_match:'link',code_review:'code',ethics:'balance',drag_classify:'category-management',boss_fight:'swiss'};
 function openRoom(id){
   // 锁定检查：前置关卡未完成 → 提示不进入（锁着的房间不能点进去）
   const _idx=content.levels.findIndex(l=>String(l.id)===String(id));
@@ -1263,7 +1269,7 @@ function openRoom(id){
     const r=Math.floor(i/rtCols), c=i%rtCols;
     const x=rtBX+c*rtGX, y=rtBY+r*rtGY;
     return `<div class="rs-task ${cls}" style="left:${x}px;top:${y}px" onclick="roomGoTask('${lv.id}','${t.id}',this)" title="${t.title||t.name||t.label||''}">
-      <span class="rt-icon">${TASK_ICON[t.type]||'📌'}</span><span class="rt-name">${(t.title||t.name||t.label||'').slice(0,6)}</span>
+      <span class="rt-icon">${iconHTML(TASK_ICON[t.type]||'question')}</span><span class="rt-name">${(t.title||t.name||t.label||'').slice(0,6)}</span>
     </div>`;
   }).join('');
   const stairsCls = (flrDone&&hasNext)?'open':'locked';
@@ -1283,7 +1289,7 @@ function openRoom(id){
       const cls=done?'done':(next?'next':'todo');
       const onPlat=(i%2===1);
       taskElsHTML+=`<div class="sx-task ${cls}" data-plat="${onPlat?1:0}" data-idx="${i}" onclick="sxGoTask('${lv.id}','${t.id}',this)" title="${(t.title||t.name||t.label||'').replace(/"/g,'&quot;')}">
-        <span class="rt-icon">${TASK_ICON[t.type]||'📌'}</span><span class="rt-name">${(t.title||t.name||t.label||'').slice(0,6)}</span>
+        <span class="rt-icon">${iconHTML(TASK_ICON[t.type]||'question')}</span><span class="rt-name">${(t.title||t.name||t.label||'').slice(0,6)}</span>
       </div>`;
       if(onPlat) platHTML+=`<div class="sx-platform" data-idx="${i}"></div>`;
     });

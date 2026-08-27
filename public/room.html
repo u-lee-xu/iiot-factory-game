@@ -370,8 +370,13 @@ body{min-height:100dvh;min-height:100vh;overflow-x:hidden}
 .room-modal-hint{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9995;font-size:11px;color:#9aa3bd;background:rgba(11,14,26,.85);padding:3px 12px;border-radius:12px;pointer-events:none;opacity:.8}
 </style>
 <link rel="stylesheet" href="/css/app.css">
+<style>
+.icn svg{display:block;width:1em;height:1em}
+.icn{display:inline-flex;align-items:center;justify-content:center;color:inherit;line-height:1}
+</style>
 </head>
 <body>
+<script src="/js/icons.js"></script>
 <div id="transit" class="transit"><div class="tr-inner">
   <div class="tr-icon">⚙️</div><div class="tr-bar"><div class="tr-fill"></div></div>
   <div class="tr-text" id="trText">正在进入…</div>
@@ -453,24 +458,24 @@ const RS_COLORS={'H':'#4a3524','h':'#2a1d12','B':'#3d6bd4','b':'#2a4aa0','K':'#e
 const ROOM_VIEW={workshop:'top',edge_cabinet:'top',control_room:'top',console:'top',
   data_pipe:'side',big_screen:'vert',cloud_platform:'top',ai_lab:'top'};
 
-const TASK_ICON={install_wizard:'🖥️',terminal:'⌨️',chain_quiz:'💬',quiz:'💬',fill_blank:'✍️',sort:'🔀',diagnosis_tree:'🩺',progress_bar:'📊',scenario_match:'🔗',code_review:'📝',ethics:'⚖️',drag_classify:'🗂️',boss_fight:'💥'};
+const TASK_ICON={install_wizard:'install',terminal:'terminal',chain_quiz:'message',quiz:'comment',fill_blank:'edit',sort:'sort',diagnosis_tree:'stethoscope',progress_bar:'chart',scenario_match:'link',code_review:'code',ethics:'balance',drag_classify:'category-management',boss_fight:'swiss'};
 // 任务图标：按标题关键词关联具体内容，比纯类型图标更贴合
 const TASK_ICON_KEY={
-  'ssh':'🔑','免密':'🔑','密钥':'🔑','远程登录':'🔑','端口转发':'🔌','端口监听':'🔌','查看端口':'🔌',
-  '防火墙':'🧱','安全组':'🛡️','安全配置':'🛡️','入侵':'🕵️','攻击':'⚠️',
-  'docker':'🐳','容器':'🐳','镜像':'📦','原生':'📦',
-  'ip':'🌐','网络配置':'🌐','网络连通':'📶','ping':'📶','路由':'🧭','tracert':'🧭','域名':'🔗','dns':'🔗','curl':'🌍','公网':'🌍',
-  'mqtt':'📨','消息':'📨','发布':'📨','订阅':'📨',
-  'modbus':'⚙️','寄存器':'⚙️','从站':'⚙️','modpoll':'⚙️','qmodmaster':'⚙️','openplc':'⚙️',
-  '云':'☁️','node-red':'🔌','传感器':'🌡️','温度':'🌡️','振动':'📳',
-  '报警':'🚨','通知':'🚨','监控':'📊','大屏':'📊','dashboard':'📊','仪表':'📊','趋势':'📈','图表':'📈',
-  'ai':'🤖','模型':'🤖','机器学习':'🤖',
-  '安装':'🖥️','vmware':'🖥️','ubuntu':'🖥️','linux':'⌨️','命令':'⌨️','终端':'⌨️','terminal':'⌨️',
-  '排障':'🔧','排查':'🔧','诊断':'🩺','故障':'🔧','定位':'🎯',
-  '回顾':'📝','反思':'📝','伦理':'⚖️','置信度':'⚖️',
-  'osi':'🔀','排序':'🔀','分类':'🗂️','匹配':'🔗','巴别塔':'🗼','协议':'🛰️','babel':'🗼',
-  '边缘':'⚡','云计算':'☁️','数字孪生':'💠','仿真':'💠','数据':'💾','缓存':'🗃️',
-  'boss':'💥','web':'🌍','nginx':'🌐','网页':'🌐','服务器':'🖥️','hello':'👋'
+  'ssh':'key','免密':'key','密钥':'key','远程登录':'key','端口转发':'plug','端口监听':'plug','查看端口':'plug',
+  '防火墙':'shield','安全组':'shield','安全配置':'shield','入侵':'search','攻击':'fire',
+  'docker':'box','容器':'box','镜像':'box','原生':'box',
+  'ip':'globe','网络配置':'globe','网络连通':'signal','ping':'signal','路由':'compass','tracert':'compass','域名':'link','dns':'link','curl':'world','公网':'world',
+  'mqtt':'mail','消息':'mail','发布':'mail','订阅':'mail',
+  'modbus':'setting','寄存器':'setting','从站':'setting','modpoll':'setting','qmodmaster':'setting','openplc':'setting',
+  '云':'cloud','node-red':'send','传感器':'chip','温度':'chip','振动':'chip',
+  '报警':'bell','通知':'bell','监控':'chart','大屏':'chart','dashboard':'chart','仪表':'chart','趋势':'chart','图表':'chart',
+  'ai':'robot','模型':'robot','机器学习':'robot',
+  '安装':'install','vmware':'install','ubuntu':'install','linux':'terminal','命令':'terminal','终端':'terminal','terminal':'terminal',
+  '排障':'setting','排查':'setting','诊断':'stethoscope','故障':'setting','定位':'aiming',
+  '回顾':'edit','反思':'edit','伦理':'balance','置信度':'balance',
+  'osi':'sort','排序':'sort','分类':'category-management','匹配':'link','巴别塔':'tower','协议':'send','babel':'tower',
+  '边缘':'lightning','云计算':'cloud','数字孪生':'diamond','仿真':'diamond','数据':'memory','缓存':'folder',
+  'boss':'swiss','web':'world','nginx':'globe','网页':'world','服务器':'server','hello':'message'
 };
 function taskIconOf(t){
   const title=String(t.title||t.name||t.label||'');
@@ -478,9 +483,9 @@ function taskIconOf(t){
   const emojiInTitle=title.match(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/u);
   if(emojiInTitle) return emojiInTitle[0];
   for(const k in TASK_ICON_KEY){
-    if(lower.indexOf(k.toLowerCase())>=0) return TASK_ICON_KEY[k];
+    if(lower.indexOf(k.toLowerCase())>=0) return iconHTML(TASK_ICON_KEY[k]);
   }
-  return TASK_ICON[t.type]||'📌';
+  return iconHTML(TASK_ICON[t.type]||'question');
 }
 
 const GAME_TAGS={
@@ -1349,7 +1354,7 @@ function renderRoom(id){
       <div class="sx-stage" id="sxStage" style="width:${stageW}px">
         <div class="sx-ground"></div>${propHTML}${platHTML}${taskElsHTML}
         <div class="sx-stairs" id="sxStairs"></div>
-        <div class="sx-door-exit" id="sxDoorExit" onclick="sxGoExit()" title="出厂区"><span class="rt-icon">🚪</span><span class="exit-badge">EXIT · 出厂区</span></div>
+        <div class="sx-door-exit" id="sxDoorExit" onclick="sxGoExit()" title="出厂区"><span class="rt-icon">${iconHTML('door')}</span><span class="exit-badge">EXIT · 出厂区</span></div>
         <div class="sx-player" id="sxPlayer">
           <span class="pl hair"></span>
           <span class="pl face"></span><span class="pl eye"></span>
@@ -1386,7 +1391,7 @@ function renderRoom(id){
         <div class="sx-ground"></div>
         ${vPlats}
         ${vTasks}
-        <div class="sx-door-exit" id="vxDoorExit" onclick="vxGoExit()" title="出厂区"><span class="rt-icon">🚪</span><span class="exit-badge">EXIT · 出厂区</span></div>
+        <div class="sx-door-exit" id="vxDoorExit" onclick="vxGoExit()" title="出厂区"><span class="rt-icon">${iconHTML('door')}</span><span class="exit-badge">EXIT · 出厂区</span></div>
         <div class="sx-player" id="vxPlayer">
           <span class="pl hair"></span><span class="pl face"></span><span class="pl eye"></span>
           <span class="pl body"></span><span class="pl belt"></span>
@@ -1412,7 +1417,7 @@ function renderRoom(id){
         ${ftHTML}
         ${stairsHTML}
         <div class="rs-npc">👷</div>
-        <div class="rs-exit" onclick="rsGoExit()" title="出厂区"><span class="rt-icon">🚪</span><span class="exit-badge">EXIT · 出厂区</span></div>
+        <div class="rs-exit" onclick="rsGoExit()" title="出厂区"><span class="rt-icon">${iconHTML('door')}</span><span class="exit-badge">EXIT · 出厂区</span></div>
                 <div class="rs-player" id="rsPlayer"><canvas width="20" height="20"></canvas></div>
       </div>
     </div>`;
