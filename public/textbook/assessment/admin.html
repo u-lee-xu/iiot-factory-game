@@ -79,6 +79,10 @@
       border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer;
     }
     .del-btn:hover { background: var(--err-soft); }
+    .exam-switch { display: flex; align-items: center; gap: 10px; }
+    .switch-state { font-size: 13px; font-weight: 700; }
+    .switch-state.on { color: var(--ok); }
+    .switch-state.off { color: var(--err); }
   </style>
 </head>
 <body data-page="admin">
@@ -124,6 +128,12 @@
       </div>
 
       <div class="admin-toolbar">
+        <span class="exam-switch" id="exam-switch">
+          <span class="switch-state" id="switch-state">状态检测中…</span>
+          <button class="btn btn-ok" id="btn-exam-open" style="display:none">▶ 开启考试</button>
+          <button class="btn btn-danger" id="btn-exam-close" style="display:none">■ 关闭考试</button>
+        </span>
+        <span style="flex:1"></span>
         <button class="btn btn-primary" id="btn-export">📥 导出成绩 CSV</button>
         <button class="btn btn-secondary" id="btn-pwd">🔑 修改密码</button>
         <button class="btn btn-secondary" id="btn-refresh">🔄 刷新</button>
@@ -205,6 +215,30 @@
         loadResults();
         loadStats();
         loadRoster();
+        loadExamStatus();
+      }
+
+      function loadExamStatus() {
+        return api('/status').then(function (d) {
+          if (!d.ok) return;
+          setExamStatusView(!!d.data.open);
+        }).catch(function () {});
+      }
+
+      function setExamStatusView(open) {
+        var state = $('switch-state');
+        state.textContent = open ? '● 考试已开启（学员可参加考核）' : '○ 考试已关闭（学员无法进入考核）';
+        state.className = 'switch-state ' + (open ? 'on' : 'off');
+        $('btn-exam-open').style.display = open ? 'none' : 'inline-flex';
+        $('btn-exam-close').style.display = open ? 'inline-flex' : 'none';
+      }
+
+      function toggleExam(open) {
+        api('/admin/' + (open ? 'open' : 'close'), { method: 'POST', body: {} }).then(function (d) {
+          if (!d.ok) { alert(d.error || '操作失败'); return; }
+          setExamStatusView(!!d.data.open);
+          alert(open ? '考试已开启，学员现在可以参加考核' : '考试已关闭，学员暂时无法进入考核');
+        });
       }
 
       function loadRoster() {
@@ -312,6 +346,8 @@
         $('btn-refresh').addEventListener('click', loadAll);
         $('btn-roster-add').addEventListener('click', addRosterNames);
         $('roster-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') addRosterNames(); });
+        $('btn-exam-open').addEventListener('click', function () { toggleExam(true); });
+        $('btn-exam-close').addEventListener('click', function () { toggleExam(false); });
         $('btn-pwd').addEventListener('click', function () {
           $('pwd-form').classList.toggle('show');
           $('pwd-msg').textContent = '';

@@ -601,6 +601,29 @@
 
   /* ================= 考核模式 ================= */
   function initExam() {
+    // 校验考核是否开启（防止直接输URL绕过入口）
+    fetch('/api/exam/status')
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.ok && d.data && !d.data.open) {
+          openExamClosed();
+          return;
+        }
+        proceedInitExam();
+      })
+      .catch(function () { proceedInitExam(); });
+  }
+
+  function openExamClosed() {
+    var wrap = ui.questionWrap;
+    var timerEl = document.getElementById('timer');
+    if (timerEl) timerEl.textContent = '⏱ 00:00';
+    if (wrap) {
+      wrap.innerHTML = '<div class="empty-tip">📝 考核尚未开启<br><br>本次考核还未开启，请等待培训管理员开启后再来参加。<br><br><a class="btn btn-primary" href="index.html" style="text-decoration:none">返回首页</a>　<a class="btn btn-secondary" href="practice.html" style="text-decoration:none;color:var(--text)">去练习</a></div>';
+    }
+  }
+
+  function proceedInitExam() {
     var totalSec = db.meta.examTimeLimit * 60;
     var restored = loadExamProgress();
     if (restored && state.examStart) {
@@ -887,6 +910,37 @@
   /* ================= 入口页 ================= */
   function initIndex() {
     // 首页不展示考核记录，成绩由管理员在后台查看
+    var examCard = document.getElementById('exam-card');
+    if (examCard) {
+      examCard.addEventListener('click', function (e) {
+        e.preventDefault();
+        fetch('/api/exam/status')
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d.ok && d.data && d.data.open) {
+              window.location.href = examCard.getAttribute('href');
+              return;
+            }
+            openIndexTip('考试尚未开启', '本次考核尚未开启，请等待培训管理员开启后再参加。<br><br>如需练习，可先进入练习模式。');
+          })
+          .catch(function () { window.location.href = examCard.getAttribute('href'); });
+      });
+    }
+  }
+
+  function openIndexTip(title, textHtml) {
+    var mask = document.getElementById('modal');
+    if (!mask) return;
+    document.getElementById('modal-title').textContent = title;
+    document.getElementById('modal-text').innerHTML = textHtml;
+    var okBtn = document.getElementById('modal-ok');
+    okBtn.className = 'btn btn-primary';
+    okBtn.textContent = '知道了';
+    okBtn.disabled = false;
+    okBtn.onclick = hideModal;
+    var cancelBtn = document.getElementById('modal-cancel');
+    cancelBtn.style.display = 'none';
+    mask.classList.add('show');
   }
 
   /* ================= 结果页 ================= */

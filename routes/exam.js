@@ -23,6 +23,23 @@ function requireAdmin(req, res, next) {
   next();
 }
 
+// 考核开关状态（公开，学员端/入口页查询）
+router.get('/status', (req, res) => {
+  res.json({ ok: true, data: { open: db.getExamOpen() } });
+});
+
+// 管理员开启考试
+router.post('/admin/open', requireAdmin, (req, res) => {
+  db.setExamOpen(true);
+  res.json({ ok: true, data: { open: true } });
+});
+
+// 管理员关闭考试
+router.post('/admin/close', requireAdmin, (req, res) => {
+  db.setExamOpen(false);
+  res.json({ ok: true, data: { open: false } });
+});
+
 // 管理员登录
 router.post('/admin/login', async (req, res) => {
   const { password } = req.body || {};

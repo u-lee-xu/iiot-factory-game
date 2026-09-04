@@ -33,7 +33,7 @@
       <div class="ec-btn">进入练习</div>
     </a>
 
-    <a class="entry-card exam" href="exam.html">
+    <a class="entry-card exam" href="exam.html" id="exam-card">
       <div class="ec-icon">📝</div>
       <h2>考 核</h2>
       <div class="ec-desc">正式考核 · 限时 30 分钟 · 自动评分<br>成绩记录 · 错题可查 · 合格线 80 分</div>
@@ -49,6 +49,17 @@
   <div class="assess-page-footer">
     星宇全能售后培训知识点 · 练习与考核系统<br>
     <a href="admin.html" style="color:var(--text-2);font-size:12px">管理员入口</a>
+  </div>
+
+  <div class="modal-mask" id="modal">
+    <div class="modal">
+      <h3 id="modal-title"></h3>
+      <p id="modal-text"></p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="modal-cancel" style="display:none">取消</button>
+        <button class="btn btn-primary" id="modal-ok">确定</button>
+      </div>
+    </div>
   </div>
 
   <script src="assessment.js"></script>
