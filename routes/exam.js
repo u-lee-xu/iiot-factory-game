@@ -70,13 +70,61 @@ router.post('/result', (req, res) => {
   res.json({ ok: true });
 });
 
-// 按姓名查询是否已考核（学员端开始考试前校验）
+// 按姓名查询是否已考核（学员端开始考试前校验，含名单校验）
 router.get('/check', (req, res) => {
   const name = String(req.query.name || '').trim();
-  if (!name) return res.json({ ok: true, exam: null });
+  const students = db.listExamStudents();
+  const rosterEnabled = students.length > 0;
+  let inRoster = false;
+  if (name) inRoster = !!db.findExamStudent(name);
+  if (!name) return res.json({ ok: true, exam: null, roster: { enabled: rosterEnabled, inList: inRoster } });
   const r = db.findExamResultByName(name);
-  if (!r) return res.json({ ok: true, exam: null });
-  res.json({ ok: true, exam: { name: r.name, score: r.score, pass: r.pass, examTime: r.exam_time } });
+  res.json({
+    ok: true,
+    exam: r ? { name: r.name, score: r.score, pass: r.pass, examTime: r.exam_time } : null,
+    roster: { enabled: rosterEnabled, inList: inRoster }
+  });
+});
+
+// ===== 学员名单管理（管理员）=====
+
+// 名单列表
+router.get('/students', requireAdmin, (req, res) => {
+  res.json({ ok: true, data: db.listExamStudents() });
+});
+
+// 批量添加学员（逗号/空格/换行分隔）
+router.post('/students', requireAdmin, (req, res) => {
+  const { names } = req.body || {};
+  if (!names || typeof names !== 'string') return res.status(400).json({ ok: false, error: '缺少姓名列表' });
+  const list = names.split(/[\s,，、\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!list.length) return res.status(400).json({ ok: false, error: '没有可添加的姓名' });
+  const added = [];
+  const skipped = [];
+  list.forEach(name => {
+    if (db.addExamStudent(name)) added.push(name);
+    else skipped.push(name);
+  });
+  res.json({ ok: true, data: { added, skipped } });
+});
+
+// 删除名单中的学员
+router.delete('/students/:name', requireAdmin, (req, res) => {
+  const name = String(req.params.name || '').trim();
+  if (!name) return res.status(400).json({ ok: false, error: '缺少姓名' });
+  db.deleteExamStudent(name);
+  res.json({ ok: true });
+});
+
+// ===== 考试记录管理（管理员）=====
+
+// 删除一条考试记录（删除后该姓名可重新考核）
+router.delete('/result/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!id || isNaN(id)) return res.status(400).json({ ok: false, error: '参数错误' });
+  if (!db.findExamResultById(id)) return res.status(404).json({ ok: false, error: '记录不存在' });
+  db.deleteExamResult(id);
+  res.json({ ok: true });
 });
 
 // 管理员查询成绩列表

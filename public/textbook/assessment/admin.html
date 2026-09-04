@@ -57,6 +57,28 @@
     .pwd-form input { padding: 8px 10px; border: 1.5px solid var(--border); border-radius: 8px; font-size: 14px; font-family: inherit; }
     .pwd-form input:focus { outline: none; border-color: var(--brand); }
     .hidden { display: none !important; }
+    .admin-section { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+    .admin-section-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .admin-section-head h3 { font-size: 15px; }
+    .admin-section-hint { font-size: 12px; color: var(--text-2); }
+    .roster-input-row { display: flex; gap: 10px; margin-bottom: 12px; }
+    .roster-list { display: flex; flex-wrap: wrap; gap: 8px; }
+    .roster-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 4px 8px 4px 14px; font-size: 13px; background: var(--bg-soft);
+    }
+    .roster-chip .rm {
+      border: none; background: var(--err-soft); color: var(--err);
+      border-radius: 50%; width: 20px; height: 20px; cursor: pointer;
+      font-size: 12px; line-height: 1;
+    }
+    .roster-chip .rm:hover { background: var(--err); color: #fff; }
+    .del-btn {
+      border: 1px solid var(--err); background: #fff; color: var(--err);
+      border-radius: 6px; padding: 2px 10px; font-size: 12px; cursor: pointer;
+    }
+    .del-btn:hover { background: var(--err-soft); }
   </style>
 </head>
 <body data-page="admin">
@@ -107,13 +129,29 @@
         <button class="btn btn-secondary" id="btn-refresh">🔄 刷新</button>
       </div>
 
-      <div class="admin-table">
-        <table>
-          <thead>
-            <tr><th>姓名</th><th>分数</th><th>结果</th><th>用时</th><th>考核时间</th><th>提交时间</th></tr>
-          </thead>
-          <tbody id="result-body"><tr><td class="empty" colspan="6">加载中…</td></tr></tbody>
-        </table>
+      <div class="admin-section">
+        <div class="admin-section-head">
+          <h3>📋 学员名单</h3>
+          <span class="admin-section-hint" id="roster-hint"></span>
+        </div>
+        <div class="roster-input-row">
+          <input id="roster-input" class="modal-input" placeholder="输入姓名，用逗号/空格/换行分隔" style="flex:1;margin:0">
+          <button class="btn btn-primary" id="btn-roster-add">添加</button>
+        </div>
+        <div id="roster-list" class="roster-list"><span class="empty-tip" style="padding:16px">加载中…</span></div>
+        <div style="font-size:12px;color:var(--text-2);margin-top:8px">启用名单后，学员只能用名单中的姓名参加考核；名单为空则不限制。</div>
+      </div>
+
+      <div class="admin-section" style="margin-top:16px">
+        <div class="admin-section-head"><h3>📊 考试成绩</h3></div>
+        <div class="admin-table">
+          <table>
+            <thead>
+              <tr><th>姓名</th><th>分数</th><th>结果</th><th>用时</th><th>考核时间</th><th>操作</th></tr>
+            </thead>
+            <tbody id="result-body"><tr><td class="empty" colspan="6">加载中…</td></tr></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
@@ -166,6 +204,46 @@
       function loadAll() {
         loadResults();
         loadStats();
+        loadRoster();
+      }
+
+      function loadRoster() {
+        return api('/students').then(function (d) {
+          if (!d.ok) return;
+          var students = d.data || [];
+          var box = $('roster-list');
+          $('roster-hint').textContent = students.length ? '（共 ' + students.length + ' 人，考核需使用名单内姓名）' : '（名单为空，学员可自由填写姓名）';
+          if (!students.length) {
+            box.innerHTML = '<span class="empty-tip" style="padding:16px">名单为空，学员可自由填写姓名参加考核。</span>';
+            return;
+          }
+          box.innerHTML = students.map(function (s) {
+            return '<span class="roster-chip">' + esc(s.name) +
+              '<button class="rm" title="从名单删除" onclick="window.__delRoster(\'' + esc(s.name) + '\')">×</button></span>';
+          }).join('');
+        }).catch(function () {});
+      }
+
+      function delRoster(name) {
+        if (!confirm('从学员名单中删除「' + name + '」？')) return;
+        api('/students/' + encodeURIComponent(name), { method: 'DELETE' }).then(function (d) {
+          if (d.ok) loadRoster();
+        });
+      }
+      window.__delRoster = delRoster;
+
+      function addRosterNames() {
+        var input = $('roster-input');
+        var raw = input.value.trim();
+        if (!raw) { alert('请输入姓名'); return; }
+        api('/students', { method: 'POST', body: { names: raw } }).then(function (d) {
+          if (!d.ok) { alert(d.error || '添加失败'); return; }
+          input.value = '';
+          var msg = '已添加 ' + d.data.added.length + ' 人';
+          if (d.data.skipped.length) msg += '，跳过重复 ' + d.data.skipped.length + ' 人';
+          alert(msg);
+          loadRoster();
+        });
       }
 
       function loadResults() {
@@ -184,11 +262,20 @@
               '<td class="' + (r.pass ? 'pass' : 'fail') + '">' + (r.pass ? '合格' : '未合格') + '</td>' +
               '<td>' + formatDur(r.duration_sec) + '</td>' +
               '<td>' + esc(r.exam_time || '') + '</td>' +
-              '<td>' + esc(r.created_at || '') + '</td>' +
+              '<td><button class="del-btn" onclick="window.__delResult(' + Number(r.id) + ', \'' + esc(r.name) + '\')">删除记录</button></td>' +
               '</tr>';
           }).join('');
         }).catch(function () {});
       }
+
+      function delResult(id, name) {
+        if (!confirm('删除「' + name + '」的考试记录？删除后该姓名可重新参加考核。')) return;
+        api('/result/' + id, { method: 'DELETE' }).then(function (d) {
+          if (!d.ok) { alert(d.error || '删除失败'); return; }
+          loadAll();
+        });
+      }
+      window.__delResult = delResult;
 
       function loadStats() {
         return api('/stats').then(function (d) {
@@ -223,6 +310,8 @@
         // 管理操作
         $('btn-export').addEventListener('click', exportCSV);
         $('btn-refresh').addEventListener('click', loadAll);
+        $('btn-roster-add').addEventListener('click', addRosterNames);
+        $('roster-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') addRosterNames(); });
         $('btn-pwd').addEventListener('click', function () {
           $('pwd-form').classList.toggle('show');
           $('pwd-msg').textContent = '';

@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_PATH = path.join(DATA_DIR, 'game.db');
+const EXAM_DB_PATH = path.join(DATA_DIR, 'exam.db');
 const DEFAULT_PASSWORD = '123456';
 const TEACHER_DEFAULT_PASSWORD = 'admin123';
 const BCRYPT_ROUNDS = 12;
@@ -73,6 +74,7 @@ function validatePasswordStrength(pw) {
 if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 
 let db;
+let examDb;
 
 function save() {
   if (!db) return;
@@ -81,10 +83,31 @@ function save() {
   fs.renameSync(tmp, DB_PATH);   // 原子替换，避免中途被杀损坏库
 }
 
+function saveExam() {
+  if (!examDb) return;
+  const tmp = EXAM_DB_PATH + '.tmp';
+  fs.writeFileSync(tmp, Buffer.from(examDb.export()));
+  fs.renameSync(tmp, EXAM_DB_PATH);
+}
+
 function exec(sql, params) {
   const stmt = db.prepare(sql);
   if (params) stmt.bind(params);
   try { stmt.step(); } finally { stmt.free(); }
+}
+
+function examExec(sql, params) {
+  const stmt = examDb.prepare(sql);
+  if (params) stmt.bind(params);
+  try { stmt.step(); } finally { stmt.free(); }
+}
+
+function examQueryAll(sql, params) {
+  const stmt = examDb.prepare(sql);
+  if (params) stmt.bind(params);
+  const rows = [];
+  try { while (stmt.step()) rows.push(stmt.getAsObject()); } finally { stmt.free(); }
+  return rows;
 }
 
 function queryOne(sql, params) {
@@ -113,6 +136,41 @@ async function init() {
   } else {
     db = new SQL.Database();
   }
+
+  // 星宇培训考核独立库（与闯关游戏 game.db 完全隔离）
+  if (fs.existsSync(EXAM_DB_PATH)) {
+    examDb = new SQL.Database(fs.readFileSync(EXAM_DB_PATH));
+  } else {
+    examDb = new SQL.Database();
+  }
+  examDb.exec(`CREATE TABLE IF NOT EXISTS exam_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    score REAL NOT NULL,
+    pass INTEGER NOT NULL,
+    module_scores TEXT DEFAULT '{}',
+    wrong_ids TEXT DEFAULT '[]',
+    duration_sec INTEGER DEFAULT 0,
+    exam_time TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+  )`);
+  examDb.exec(`CREATE TABLE IF NOT EXISTS exam_admin (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    password TEXT NOT NULL DEFAULT '',
+    password_changed_at TEXT,
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+  )`);
+  examDb.exec(`CREATE TABLE IF NOT EXISTS exam_students (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE NOT NULL,
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+  )`);
+  const examAdminRow = examDb.exec("SELECT * FROM exam_admin WHERE id = 1");
+  if (!examAdminRow.length || !examAdminRow[0].values.length) {
+    const hashed = await hashPassword('admin123');
+    examDb.exec(`INSERT INTO exam_admin (id, password) VALUES (1, ?)`, [hashed]);
+  }
+  saveExam();
 
   db.exec(`CREATE TABLE IF NOT EXISTS students (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -159,28 +217,6 @@ async function init() {
     success INTEGER NOT NULL,
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
   )`);
-  db.exec(`CREATE TABLE IF NOT EXISTS exam_results (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    score REAL NOT NULL,
-    pass INTEGER NOT NULL,
-    module_scores TEXT DEFAULT '{}',
-    wrong_ids TEXT DEFAULT '[]',
-    duration_sec INTEGER DEFAULT 0,
-    exam_time TEXT NOT NULL,
-    created_at TEXT DEFAULT (datetime('now', 'localtime'))
-  )`);
-  db.exec(`CREATE TABLE IF NOT EXISTS exam_admin (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    password TEXT NOT NULL DEFAULT '',
-    password_changed_at TEXT,
-    created_at TEXT DEFAULT (datetime('now', 'localtime'))
-  )`);
-  const examAdminRow = db.exec("SELECT * FROM exam_admin WHERE id = 1");
-  if (!examAdminRow.length || !examAdminRow[0].values.length) {
-    const hashed = await hashPassword('admin123');
-    db.exec(`INSERT INTO exam_admin (id, password) VALUES (1, ?)`, [hashed]);
-  }
 
   // 迁移：旧库补充列
   const info = db.exec('PRAGMA table_info(students)');
@@ -605,46 +641,72 @@ function cleanupExpiredSessions() {
   if (db.getRowsModified && db.getRowsModified() > 0) save();
 }
 
-// ===== 星宇培训考核成绩 =====
+// ===== 星宇培训考核成绩（独立库 exam.db）=====
 function addExamResult(r) {
-  exec(`INSERT INTO exam_results (name, score, pass, module_scores, wrong_ids, duration_sec, exam_time)
+  examExec(`INSERT INTO exam_results (name, score, pass, module_scores, wrong_ids, duration_sec, exam_time)
     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     [r.name, r.score, r.pass ? 1 : 0, JSON.stringify(r.moduleScores || {}), JSON.stringify(r.wrongIds || []), r.durationSec || 0, r.examTime || new Date().toISOString()]);
-  save();
+  saveExam();
 }
 
 function findExamResultByName(name) {
-  const rows = db.exec('SELECT * FROM exam_results WHERE name = ? ORDER BY id DESC LIMIT 1', [name]);
-  if (!rows.length || !rows[0].values.length) return null;
-  return rowToExamResult(rows[0]);
+  const rows = examQueryAll('SELECT * FROM exam_results WHERE name = ? ORDER BY id DESC LIMIT 1', [name]);
+  return rows.length ? rowToExamResult(rows[0]) : null;
+}
+
+function findExamResultById(id) {
+  const rows = examQueryAll('SELECT * FROM exam_results WHERE id = ?', [id]);
+  return rows.length ? rowToExamResult(rows[0]) : null;
 }
 
 function listExamResults() {
-  const rows = db.exec('SELECT * FROM exam_results ORDER BY id DESC');
-  if (!rows.length) return [];
-  return rows[0].values.map(v => rowToExamResult({ columns: rows[0].columns, values: [v] }));
+  return examQueryAll('SELECT * FROM exam_results ORDER BY id DESC').map(rowToExamResult);
+}
+
+function deleteExamResult(id) {
+  examExec('DELETE FROM exam_results WHERE id = ?', [id]);
+  saveExam();
 }
 
 function rowToExamResult(row) {
-  const cols = row.columns;
-  const v = row.values[0];
-  const obj = {};
-  cols.forEach((c, i) => { obj[c] = v[i]; });
+  const obj = Object.assign({}, row);
   obj.pass = obj.pass === 1 || obj.pass === true;
   try { obj.module_scores = JSON.parse(obj.module_scores || '{}'); } catch (e) { obj.module_scores = {}; }
   try { obj.wrong_ids = JSON.parse(obj.wrong_ids || '[]'); } catch (e) { obj.wrong_ids = []; }
   return obj;
 }
 
-// ===== 星宇培训考核管理员 =====
+// ===== 星宇培训考核学员名单（独立库 exam.db）=====
+function addExamStudent(name) {
+  if (findExamStudent(name)) return false;
+  examExec('INSERT INTO exam_students (name) VALUES (?)', [name]);
+  saveExam();
+  return true;
+}
+
+function findExamStudent(name) {
+  const rows = examQueryAll('SELECT * FROM exam_students WHERE name = ?', [name]);
+  return rows.length ? rows[0] : null;
+}
+
+function listExamStudents() {
+  return examQueryAll('SELECT * FROM exam_students ORDER BY id ASC');
+}
+
+function deleteExamStudent(name) {
+  examExec('DELETE FROM exam_students WHERE name = ?', [name]);
+  saveExam();
+}
+
+// ===== 星宇培训考核管理员（独立库 exam.db）=====
 function getExamAdminPassword() {
-  const rows = db.exec('SELECT password FROM exam_admin WHERE id = 1');
-  return rows.length && rows[0].values.length ? rows[0].values[0][0] : '';
+  const rows = examQueryAll('SELECT password FROM exam_admin WHERE id = 1');
+  return rows.length ? rows[0].password : '';
 }
 
 function setExamAdminPassword(hashed) {
-  db.exec(`UPDATE exam_admin SET password = ?, password_changed_at = datetime('now', 'localtime') WHERE id = 1`, [hashed]);
-  save();
+  examExec(`UPDATE exam_admin SET password = ?, password_changed_at = datetime('now', 'localtime') WHERE id = 1`, [hashed]);
+  saveExam();
 }
 
 module.exports = {
@@ -659,7 +721,9 @@ module.exports = {
   // 工资 & 商城
   localDateString, salaryRate, calcStudentXP, getWallet, claimSalary, addInventory, consumeInventory, setCoins,
   // 星宇培训考核成绩
-  addExamResult, findExamResultByName, listExamResults,
+  addExamResult, findExamResultByName, findExamResultById, listExamResults, deleteExamResult,
+  // 星宇培训考核学员名单
+  addExamStudent, findExamStudent, listExamStudents, deleteExamStudent,
   // 星宇培训考核管理员
   getExamAdminPassword, setExamAdminPassword
 };

@@ -666,6 +666,11 @@
     fetch('/api/exam/check?name=' + encodeURIComponent(name))
       .then(function (r) { return r.json(); })
       .then(function (d) {
+        if (d.ok && d.roster && d.roster.enabled && !d.roster.inList) {
+          if (okBtn) { okBtn.disabled = false; okBtn.textContent = '开始考核'; }
+          openRosterModal(name);
+          return;
+        }
         if (d.ok && d.exam) {
           if (okBtn) { okBtn.disabled = false; okBtn.textContent = '开始考核'; }
           openBlockedModal(name, d.exam);
@@ -688,6 +693,25 @@
         hideModal();
         startNewExam(name);
       });
+  }
+
+  function openRosterModal(name) {
+    var mask = document.getElementById('modal');
+    if (!mask) return;
+    document.getElementById('modal-title').textContent = '不在学员名单中';
+    document.getElementById('modal-text').innerHTML =
+      '姓名 <b>' + name + '</b> 不在本次考核的学员名单中。<br><br>请确认姓名与名单一致，或联系培训管理员将您加入名单。';
+    var nameWrap = document.getElementById('modal-name-wrap');
+    if (nameWrap) nameWrap.style.display = 'none';
+    var okBtn = document.getElementById('modal-ok');
+    okBtn.className = 'btn btn-primary';
+    okBtn.textContent = '重新输入';
+    okBtn.onclick = function () { hideModal(); openNameModal(); };
+    var cancelBtn = document.getElementById('modal-cancel');
+    cancelBtn.style.display = 'inline-flex';
+    cancelBtn.textContent = '返回首页';
+    cancelBtn.onclick = function () { hideModal(); window.location.href = 'index.html'; };
+    mask.classList.add('show');
   }
 
   function openBlockedModal(name, record) {
