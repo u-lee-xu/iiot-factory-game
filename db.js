@@ -170,6 +170,17 @@ async function init() {
     exam_time TEXT NOT NULL,
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS exam_admin (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    password TEXT NOT NULL DEFAULT '',
+    password_changed_at TEXT,
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+  )`);
+  const examAdminRow = db.exec("SELECT * FROM exam_admin WHERE id = 1");
+  if (!examAdminRow.length || !examAdminRow[0].values.length) {
+    const hashed = await hashPassword('admin123');
+    db.exec(`INSERT INTO exam_admin (id, password) VALUES (1, ?)`, [hashed]);
+  }
 
   // 迁移：旧库补充列
   const info = db.exec('PRAGMA table_info(students)');
@@ -625,6 +636,17 @@ function rowToExamResult(row) {
   return obj;
 }
 
+// ===== 星宇培训考核管理员 =====
+function getExamAdminPassword() {
+  const rows = db.exec('SELECT password FROM exam_admin WHERE id = 1');
+  return rows.length && rows[0].values.length ? rows[0].values[0][0] : '';
+}
+
+function setExamAdminPassword(hashed) {
+  db.exec(`UPDATE exam_admin SET password = ?, password_changed_at = datetime('now', 'localtime') WHERE id = 1`, [hashed]);
+  save();
+}
+
 module.exports = {
   init, save, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
@@ -637,5 +659,7 @@ module.exports = {
   // 工资 & 商城
   localDateString, salaryRate, calcStudentXP, getWallet, claimSalary, addInventory, consumeInventory, setCoins,
   // 星宇培训考核成绩
-  addExamResult, findExamResultByName, listExamResults
+  addExamResult, findExamResultByName, listExamResults,
+  // 星宇培训考核管理员
+  getExamAdminPassword, setExamAdminPassword
 };

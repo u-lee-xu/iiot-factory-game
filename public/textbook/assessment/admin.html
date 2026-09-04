@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星宇培训考核 · 管理后台</title>
+  <link rel="stylesheet" href="assessment.css">
+  <style>
+    .admin-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .admin-login {
+      max-width: 380px;
+      margin: 80px auto;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 32px;
+      text-align: center;
+    }
+    .admin-login img { width: 76px; height: 76px; border-radius: 12px; object-fit: contain; margin-bottom: 10px; }
+    .admin-login h2 { font-size: 18px; margin-bottom: 6px; }
+    .admin-login p { font-size: 13px; color: var(--text-2); margin-bottom: 16px; }
+    .admin-login .modal-input { margin-bottom: 12px; }
+    .admin-login .btn { width: 100%; justify-content: center; }
+    .admin-login .login-error { color: var(--err); font-size: 13px; margin-top: 8px; min-height: 20px; }
+    .admin-stats {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .admin-stat {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .admin-stat .label { font-size: 12px; color: var(--text-2); }
+    .admin-stat .value { font-size: 24px; font-weight: 800; color: var(--brand); margin-top: 4px; }
+    .admin-table { background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+    .admin-table table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    .admin-table th, .admin-table td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border); }
+    .admin-table th { background: var(--bg-soft); color: var(--text-2); font-weight: 600; font-size: 13px; }
+    .admin-table .pass { color: var(--ok); font-weight: 700; }
+    .admin-table .fail { color: var(--err); font-weight: 700; }
+    .admin-table .empty { text-align: center; color: var(--text-2); padding: 30px; }
+    .admin-toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+    .pwd-form { background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; display: none; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+    .pwd-form.show { display: flex; }
+    .pwd-form .field { display: flex; flex-direction: column; gap: 4px; }
+    .pwd-form label { font-size: 12px; color: var(--text-2); }
+    .pwd-form input { padding: 8px 10px; border: 1.5px solid var(--border); border-radius: 8px; font-size: 14px; font-family: inherit; }
+    .pwd-form input:focus { outline: none; border-color: var(--brand); }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body data-page="admin">
+  <header class="assess-header">
+    <div class="brand">
+      <img class="brand-logo" src="assets/images/xingyu-logo.jpg" alt="星宇">
+      <a href="index.html">星宇培训考核 · 管理后台</a>
+    </div>
+    <div class="h-actions">
+      <span class="h-mode-tag mode-exam" id="admin-user" style="display:none">管理员已登录</span>
+      <a class="h-back" href="index.html">返回考核首页</a>
+    </div>
+  </header>
+
+  <div class="assess-container">
+    <!-- 登录区 -->
+    <div class="admin-login" id="login-view">
+      <img src="assets/images/xingyu-logo.jpg" alt="星宇">
+      <img src="assets/images/xuandes-logo.png" alt="迅德斯" style="width:56px;height:56px;margin-left:-10px">
+      <h2>星宇培训考核 · 管理后台</h2>
+      <p>输入管理员密码登录后查看学员考核成绩</p>
+      <input id="admin-password" class="modal-input" type="password" placeholder="管理员密码" autocomplete="off">
+      <button class="btn btn-primary" id="admin-login-btn">登 录</button>
+      <div class="login-error" id="login-error"></div>
+    </div>
+
+    <!-- 管理区 -->
+    <div id="manage-view" class="hidden">
+      <div class="admin-stats">
+        <div class="admin-stat"><div class="label">考核人数</div><div class="value" id="stat-total">0</div></div>
+        <div class="admin-stat"><div class="label">合格人数</div><div class="value" id="stat-pass">0</div></div>
+        <div class="admin-stat"><div class="label">合格率</div><div class="value" id="stat-rate">0%</div></div>
+        <div class="admin-stat"><div class="label">平均分</div><div class="value" id="stat-avg">0</div></div>
+      </div>
+
+      <div class="pwd-form" id="pwd-form">
+        <div class="field"><label>原密码</label><input id="pwd-old" type="password" placeholder="原密码"></div>
+        <div class="field"><label>新密码（至少4位）</label><input id="pwd-new" type="password" placeholder="新密码"></div>
+        <div class="field"><label>确认新密码</label><input id="pwd-confirm" type="password" placeholder="确认新密码"></div>
+        <button class="btn btn-ok" id="pwd-save">保存</button>
+        <button class="btn btn-secondary" id="pwd-cancel">取消</button>
+        <span style="font-size:12px;color:var(--text-2);align-self:center" id="pwd-msg"></span>
+      </div>
+
+      <div class="admin-toolbar">
+        <button class="btn btn-primary" id="btn-export">📥 导出成绩 CSV</button>
+        <button class="btn btn-secondary" id="btn-pwd">🔑 修改密码</button>
+        <button class="btn btn-secondary" id="btn-refresh">🔄 刷新</button>
+      </div>
+
+      <div class="admin-table">
+        <table>
+          <thead>
+            <tr><th>姓名</th><th>分数</th><th>结果</th><th>用时</th><th>考核时间</th><th>提交时间</th></tr>
+          </thead>
+          <tbody id="result-body"><tr><td class="empty" colspan="6">加载中…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="assess-page-footer">星宇全能售后培训 · 管理后台（初始密码 admin123，登录后请修改）</div>
+
+  <script src="assessment.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      var API = '/api/exam';
+      var TOKEN_KEY = 'xingyu-admin-token';
+      var allResults = [];
+
+      function $(id) { return document.getElementById(id); }
+      function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+      function getToken() { return localStorage.getItem(TOKEN_KEY); }
+
+      function api(path, opts) {
+        opts = opts || {};
+        return fetch(API + path, {
+          method: opts.method || 'GET',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + getToken() },
+          body: opts.body ? JSON.stringify(opts.body) : undefined
+        }).then(function (r) {
+          if (r.status === 401) { logout(); throw new Error('未登录'); }
+          return r.json();
+        });
+      }
+
+      function logout() {
+        localStorage.removeItem(TOKEN_KEY);
+        $('login-view').classList.remove('hidden');
+        $('manage-view').classList.add('hidden');
+        $('admin-user').style.display = 'none';
+      }
+
+      function showManage() {
+        $('login-view').classList.add('hidden');
+        $('manage-view').classList.remove('hidden');
+        $('admin-user').style.display = 'inline-block';
+        loadAll();
+      }
+
+      function formatDur(sec) {
+        sec = Number(sec || 0);
+        return sec >= 60 ? Math.floor(sec / 60) + '分' + (sec % 60) + '秒' : sec + '秒';
+      }
+
+      function loadAll() {
+        loadResults();
+        loadStats();
+      }
+
+      function loadResults() {
+        return api('/results').then(function (d) {
+          if (!d.ok) return;
+          allResults = d.data || [];
+          var body = $('result-body');
+          if (!allResults.length) {
+            body.innerHTML = '<tr><td class="empty" colspan="6">暂无考核成绩。学员完成考核后自动记录。</td></tr>';
+            return;
+          }
+          body.innerHTML = allResults.map(function (r) {
+            return '<tr>' +
+              '<td><b>' + esc(r.name) + '</b></td>' +
+              '<td class="' + (r.pass ? 'pass' : 'fail') + '">' + Number(r.score) + '</td>' +
+              '<td class="' + (r.pass ? 'pass' : 'fail') + '">' + (r.pass ? '合格' : '未合格') + '</td>' +
+              '<td>' + formatDur(r.duration_sec) + '</td>' +
+              '<td>' + esc(r.exam_time || '') + '</td>' +
+              '<td>' + esc(r.created_at || '') + '</td>' +
+              '</tr>';
+          }).join('');
+        }).catch(function () {});
+      }
+
+      function loadStats() {
+        return api('/stats').then(function (d) {
+          if (!d.ok) return;
+          $('stat-total').textContent = d.data.total;
+          $('stat-pass').textContent = d.data.passCount;
+          $('stat-rate').textContent = d.data.passRate + '%';
+          $('stat-avg').textContent = d.data.avg;
+        }).catch(function () {});
+      }
+
+      function exportCSV() {
+        if (!allResults.length) { alert('暂无成绩可导出'); return; }
+        var csvEsc = function (s) { return '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"'; };
+        var rows = [['姓名', '分数', '结果', '用时(秒)', '考核时间', '提交时间']];
+        allResults.forEach(function (r) {
+          rows.push([r.name, r.score, r.pass ? '合格' : '未合格', r.duration_sec, r.exam_time || '', r.created_at || '']);
+        });
+        var csv = '\ufeff' + rows.map(function (row) { return row.map(csvEsc).join(','); }).join('\n');
+        var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = '星宇培训考核成绩.csv';
+        a.click();
+        URL.revokeObjectURL(a.href);
+      }
+
+      function init() {
+        // 登录
+        $('admin-login-btn').addEventListener('click', doLogin);
+        $('admin-password').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
+        // 管理操作
+        $('btn-export').addEventListener('click', exportCSV);
+        $('btn-refresh').addEventListener('click', loadAll);
+        $('btn-pwd').addEventListener('click', function () {
+          $('pwd-form').classList.toggle('show');
+          $('pwd-msg').textContent = '';
+        });
+        $('pwd-cancel').addEventListener('click', function () { $('pwd-form').classList.remove('show'); });
+        $('pwd-save').addEventListener('click', changePassword);
+
+        if (getToken()) showManage();
+      }
+
+      function doLogin() {
+        var pw = $('admin-password').value;
+        var errBox = $('login-error');
+        errBox.textContent = '';
+        if (!pw) { errBox.textContent = '请输入密码'; return; }
+        fetch(API + '/admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: pw })
+        }).then(function (r) { return r.json(); }).then(function (d) {
+          if (!d.ok) { errBox.textContent = d.error || '登录失败'; return; }
+          localStorage.setItem(TOKEN_KEY, d.token);
+          $('admin-password').value = '';
+          showManage();
+        }).catch(function () { errBox.textContent = '网络错误，请稍后重试'; });
+      }
+
+      function changePassword() {
+        var oldPw = $('pwd-old').value;
+        var newPw = $('pwd-new').value;
+        var confirmPw = $('pwd-confirm').value;
+        var msg = $('pwd-msg');
+        if (!oldPw || !newPw) { msg.textContent = '请填写原密码和新密码'; msg.style.color = 'var(--err)'; return; }
+        if (newPw !== confirmPw) { msg.textContent = '两次新密码不一致'; msg.style.color = 'var(--err)'; return; }
+        api('/admin/password', { method: 'POST', body: { oldPassword: oldPw, newPassword: newPw } })
+          .then(function (d) {
+            if (!d.ok) { msg.textContent = d.error || '修改失败'; msg.style.color = 'var(--err)'; return; }
+            msg.textContent = '✓ 密码修改成功';
+            msg.style.color = 'var(--ok)';
+            $('pwd-old').value = ''; $('pwd-new').value = ''; $('pwd-confirm').value = '';
+          })
+          .catch(function () { msg.textContent = '网络错误'; msg.style.color = 'var(--err)'; });
+      }
+
+      document.addEventListener('DOMContentLoaded', init);
+    })();
+  </script>
+</body>
+</html>

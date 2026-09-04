@@ -1,9 +1,50 @@
 const express = require('express');
+const crypto = require('crypto');
 const router = express.Router();
 const db = require('../db');
-const { requireAuth, requireTeacher } = require('../auth');
 
-// ===== 星宇培训考核成绩 =====
+// ===== 星宇培训考核系统（独立于闯关游戏）=====
+
+// 管理员会话（内存态，重启失效需重新登录）
+const adminSessions = new Map();
+const SESSION_TTL = 12 * 60 * 60 * 1000; // 12小时
+
+function requireAdmin(req, res, next) {
+  const token = String((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+  if (!token || !adminSessions.has(token)) {
+    return res.status(401).json({ ok: false, error: '未登录或登录已过期' });
+  }
+  const sess = adminSessions.get(token);
+  if (Date.now() - sess.createdAt > SESSION_TTL) {
+    adminSessions.delete(token);
+    return res.status(401).json({ ok: false, error: '登录已过期' });
+  }
+  req.adminToken = token;
+  next();
+}
+
+// 管理员登录
+router.post('/admin/login', async (req, res) => {
+  const { password } = req.body || {};
+  if (!password) return res.status(400).json({ ok: false, error: '请输入密码' });
+  const ok = await db.verifyPassword(db.getExamAdminPassword(), String(password));
+  if (!ok) return res.status(401).json({ ok: false, error: '密码错误' });
+  const token = crypto.randomBytes(24).toString('hex');
+  adminSessions.set(token, { createdAt: Date.now() });
+  res.json({ ok: true, token });
+});
+
+// 修改管理员密码
+router.post('/admin/password', requireAdmin, async (req, res) => {
+  const { oldPassword, newPassword } = req.body || {};
+  if (!oldPassword || !newPassword) return res.status(400).json({ ok: false, error: '参数不完整' });
+  const ok = await db.verifyPassword(db.getExamAdminPassword(), String(oldPassword));
+  if (!ok) return res.status(401).json({ ok: false, error: '原密码错误' });
+  if (String(newPassword).length < 4) return res.status(400).json({ ok: false, error: '新密码至少4位' });
+  const hashed = await db.hashPassword(String(newPassword));
+  db.setExamAdminPassword(hashed);
+  res.json({ ok: true });
+});
 
 // 保存考核成绩（学员端提交，无需登录）
 router.post('/result', (req, res) => {
@@ -39,8 +80,17 @@ router.get('/check', (req, res) => {
 });
 
 // 管理员查询成绩列表
-router.get('/results', requireAuth, requireTeacher, (req, res) => {
+router.get('/results', requireAdmin, (req, res) => {
   res.json({ ok: true, data: db.listExamResults() });
+});
+
+// 管理员统计
+router.get('/stats', requireAdmin, (req, res) => {
+  const list = db.listExamResults();
+  const total = list.length;
+  const passCount = list.filter(r => r.pass).length;
+  const avg = total ? Math.round(list.reduce((s, r) => s + Number(r.score), 0) / total * 100) / 100 : 0;
+  res.json({ ok: true, data: { total, passCount, passRate: total ? Math.round(passCount / total * 100) : 0, avg } });
 });
 
 module.exports = router;

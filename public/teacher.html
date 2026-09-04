@@ -151,31 +151,6 @@ tbody tr:last-child td { border-bottom: none; }
     <h2>🐛 Bug 反馈 · 抓虫有奖</h2>
     <div id="bugList"><div class="loading">加载中...</div></div>
   </section>
-
-  <!-- 星宇培训考核成绩 -->
-  <section class="controls" style="margin-top:28px">
-    <h2>
-      📋 星宇培训考核成绩
-      <button class="btn" onclick="exportExamResults()">📥 导出成绩 CSV</button>
-    </h2>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>姓名</th>
-            <th>分数</th>
-            <th>结果</th>
-            <th>用时</th>
-            <th>考核时间</th>
-            <th>提交时间</th>
-          </tr>
-        </thead>
-        <tbody id="examResultBody">
-          <tr><td colspan="6" style="color:#606070">加载中...</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
 </main>
 
 <!-- 导入模态框 -->
@@ -429,54 +404,6 @@ async function delBug(id){
   loadBugReports();
 }
 
-// ===== 星宇培训考核成绩 =====
-let allExamResults = [];
-async function loadExamResults() {
-  const body = $('examResultBody');
-  try {
-    const data = await api('/exam/results');
-    if (!data) return;
-    allExamResults = data.data || [];
-  } catch (e) {
-    allExamResults = [];
-  }
-  if (!allExamResults.length) {
-    body.innerHTML = '<tr><td colspan="6" style="color:#606070">暂无考核成绩。学员完成考核后自动记录。</td></tr>';
-    return;
-  }
-  body.innerHTML = allExamResults.map(r => {
-    const score = Number(r.score);
-    const cls = r.pass ? 'success' : 'fail';
-    const passText = r.pass ? '合格' : '未合格';
-    const sec = Number(r.duration_sec || 0);
-    const dur = sec >= 60 ? Math.floor(sec / 60) + '分' + (sec % 60) + '秒' : sec + '秒';
-    return `<tr>
-      <td style="color:#ffb000">${esc(r.name)}</td>
-      <td><b class="${cls}">${score}</b></td>
-      <td class="${cls}">${passText}</td>
-      <td>${dur}</td>
-      <td>${esc(r.exam_time || '')}</td>
-      <td>${esc(r.created_at || '')}</td>
-    </tr>`;
-  }).join('');
-}
-function exportExamResults() {
-  if (!allExamResults.length) { showToast('暂无成绩可导出', 'error'); return; }
-  const csvEsc = s => '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"';
-  const rows = [['姓名', '分数', '结果', '用时(秒)', '考核时间', '提交时间']];
-  allExamResults.forEach(r => {
-    rows.push([r.name, r.score, r.pass ? '合格' : '未合格', r.duration_sec, r.exam_time || '', r.created_at || '']);
-  });
-  const csv = '\ufeff' + rows.map(row => row.map(csvEsc).join(',')).join('\n');
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = '星宇考核成绩.csv';
-  a.click();
-  URL.revokeObjectURL(a.href);
-  showToast('已导出 ' + allExamResults.length + ' 条成绩');
-}
-
 function logout(){ sessionStorage.clear(); window.location.href='index.html'; }
 
 (async function init(){
@@ -485,7 +412,6 @@ function logout(){ sessionStorage.clear(); window.location.href='index.html'; }
   if(!token || role!=='teacher'){ window.location.href='index.html'; return; }
   await loadStudents();
   loadBugReports();
-  loadExamResults();
 })();
 </script>
 </body>
