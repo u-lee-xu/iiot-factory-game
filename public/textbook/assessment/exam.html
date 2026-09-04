@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>考核模式 - 星宇培训</title>
+  <link rel="stylesheet" href="assessment.css">
+</head>
+<body data-page="exam" data-mode="exam">
+  <header class="assess-header">
+    <div class="brand">
+      <img class="brand-logo" src="assets/images/xingyu-logo.jpg" alt="星宇">
+      <a href="index.html">星宇培训考核</a>
+      <span class="h-mode-tag mode-exam">考核模式 · 限时30分钟 · 合格80分</span>
+    </div>
+    <div class="h-actions">
+      <span class="h-name" id="exam-name" style="display:none"></span>
+      <span class="h-timer" id="timer">⏱ 00:00</span>
+      <a class="h-back" href="index.html">返回首页</a>
+    </div>
+  </header>
+
+  <div class="assess-container">
+    <div class="assess-nav">
+      <div class="nav-stats" id="nav-stats"></div>
+      <div class="nav-numbers" id="nav-numbers"></div>
+    </div>
+
+    <div class="question-card">
+      <div class="question-wrap" id="question-wrap">
+        <div class="empty-tip">加载中…</div>
+      </div>
+    </div>
+
+    <div class="assess-footer">
+      <span id="question-counter"></span>
+      <div class="progress-bar" style="flex:1;margin:0 12px"><div class="fill" id="progress-fill" style="width:0%"></div></div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="modal">
+    <div class="modal">
+      <h3 id="modal-title"></h3>
+      <p id="modal-text"></p>
+      <div id="modal-name-wrap" style="display:none">
+        <input id="modal-name" class="modal-input" placeholder="请输入姓名（每个姓名限考核一次）" autocomplete="off">
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="modal-cancel" style="display:none">取消</button>
+        <button class="btn btn-primary" id="modal-ok">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="assess-page-footer">考核模式：交卷后自动评分并记录成绩</div>
+
+  <script src="assessment.js"></script>
+</body>
+</html>

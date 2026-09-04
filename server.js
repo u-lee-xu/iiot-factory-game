@@ -76,6 +76,7 @@ app.use('/api', require('./routes/login'));
 app.use('/api/student', require('./routes/student'));
 app.use('/api/teacher', require('./routes/teacher'));
 app.use('/api/game', require('./routes/game').router);
+app.use('/api/exam', require('./routes/exam'));
 
 // 全局错误处理
 app.use((err, req, res, next) => {

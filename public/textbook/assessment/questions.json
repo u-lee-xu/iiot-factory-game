@@ -1,0 +1,611 @@
+{
+  "meta": {
+    "title": "星宇全能售后培训练习与考核",
+    "version": "1.1",
+    "totalScore": 100,
+    "passScore": 80,
+    "examTimeLimit": 30,
+    "totalQuestions": 45,
+    "updated": "2026-09-04"
+  },
+  "modules": [
+    { "id": "power", "name": "电源基础", "desc": "火线零线、三相/单相、交直流" },
+    { "id": "switch-ps", "name": "开关电源", "desc": "作用、24V/0V、功率选型" },
+    { "id": "low-voltage", "name": "低压电器", "desc": "空气开关、漏电保护、熔断器" },
+    { "id": "multimeter", "name": "万用表使用", "desc": "AC V、DC V、Ω、蜂鸣挡" },
+    { "id": "lock", "name": "自锁与互锁", "desc": "自锁原理、互锁原理、硬接线互锁" },
+    { "id": "button", "name": "按钮", "desc": "主令电器、常开/常闭、SB符号" },
+    { "id": "relay", "name": "中间继电器", "desc": "KA符号、线圈与触点动作" },
+    { "id": "contactor", "name": "交流接触器", "desc": "KM符号、与中继区别" },
+    { "id": "plc-basic", "name": "PLC基础", "desc": "DI/DO/AI/AO、AD/DA、输出类型" },
+    { "id": "plc-io", "name": "PLC接线", "desc": "漏型/源型、NPN/PNP" },
+    { "id": "pneumatic", "name": "气动", "desc": "调压阀、节流阀" }
+  ],
+  "questions": [
+    {
+      "id": 1,
+      "type": "single-choice",
+      "module": "power",
+      "question": "三相电中，任意两相之间的电压是多少？",
+      "options": [
+        { "key": "A", "text": "220V" },
+        { "key": "B", "text": "380V" },
+        { "key": "C", "text": "110V" },
+        { "key": "D", "text": "24V" }
+      ],
+      "answer": "B",
+      "score": 2,
+      "explanation": "三相电L1、L2、L3两两之间为380V线电压"
+    },
+    {
+      "id": 2,
+      "type": "single-choice",
+      "module": "power",
+      "question": "单相电由一根火线和一根零线组成，其电压是多少？",
+      "options": [
+        { "key": "A", "text": "220V" },
+        { "key": "B", "text": "380V" },
+        { "key": "C", "text": "110V" },
+        { "key": "D", "text": "24V" }
+      ],
+      "answer": "A",
+      "score": 2,
+      "explanation": "单相电L-N为任意一根火线和零线，电压220V"
+    },
+    {
+      "id": 3,
+      "type": "single-choice",
+      "module": "switch-ps",
+      "question": "开关电源的输入电压通常是？",
+      "options": [
+        { "key": "A", "text": "220V交流电" },
+        { "key": "B", "text": "380V三相电" },
+        { "key": "C", "text": "24V直流电" },
+        { "key": "D", "text": "12V直流电" }
+      ],
+      "answer": "A",
+      "score": 2,
+      "explanation": "开关电源把220V交流电转换为低压直流电"
+    },
+    {
+      "id": 4,
+      "type": "single-choice",
+      "module": "switch-ps",
+      "question": "开关电源的输出常用电压是？",
+      "options": [
+        { "key": "A", "text": "交流220V" },
+        { "key": "B", "text": "交流110V" },
+        { "key": "C", "text": "直流24V" },
+        { "key": "D", "text": "直流5V" }
+      ],
+      "answer": "C",
+      "score": 2,
+      "explanation": "开关电源将220V交流电转换为低压直流电，控制回路常用直流24V（0V为公共参考端，不是独立输出）"
+    },
+    {
+      "id": 5,
+      "type": "single-choice",
+      "module": "low-voltage",
+      "question": "空气开关的磁脱扣主要用于哪种保护？",
+      "options": [
+        { "key": "A", "text": "过载保护" },
+        { "key": "B", "text": "短路保护" },
+        { "key": "C", "text": "漏电保护" },
+        { "key": "D", "text": "过压保护" }
+      ],
+      "answer": "B",
+      "score": 2,
+      "explanation": "磁脱扣对应短路保护，热脱扣对应过载保护"
+    },
+    {
+      "id": 6,
+      "type": "single-choice",
+      "module": "low-voltage",
+      "question": "家用及常见电气控制回路中，漏电保护器的动作电流一般取多少？",
+      "options": [
+        { "key": "A", "text": "5mA" },
+        { "key": "B", "text": "30mA" },
+        { "key": "C", "text": "100mA" },
+        { "key": "D", "text": "500mA" }
+      ],
+      "answer": "B",
+      "score": 2,
+      "explanation": "漏电保护器动作值并非都一样，有10mA、30mA、100mA等多种规格（按场合选用）；一般场合常用30mA，漏电超过动作值自动跳闸，起人身触电保护作用"
+    },
+    {
+      "id": 7,
+      "type": "single-choice",
+      "module": "low-voltage",
+      "question": "空气开关的热脱扣主要用于哪种保护？",
+      "options": [
+        { "key": "A", "text": "短路保护" },
+        { "key": "B", "text": "漏电保护" },
+        { "key": "C", "text": "过载保护" },
+        { "key": "D", "text": "欠压保护" }
+      ],
+      "answer": "C",
+      "score": 2,
+      "explanation": "热脱扣利用热效应实现过载保护"
+    },
+    {
+      "id": 8,
+      "type": "single-choice",
+      "module": "multimeter",
+      "question": "用万用表测量开关电源输出的24V端子（0V为公共参考端），应选择哪个挡位？",
+      "options": [
+        { "key": "A", "text": "交流电压挡（AC V）" },
+        { "key": "B", "text": "直流电压挡（DC V）" },
+        { "key": "C", "text": "电阻挡（Ω）" },
+        { "key": "D", "text": "蜂鸣挡" }
+      ],
+      "answer": "B",
+      "score": 2,
+      "explanation": "开关电源输出为直流24V（0V为公共参考端），测24V端子与0V端子间电压应选直流电压挡（DC V）"
+    },
+    {
+      "id": 9,
+      "type": "single-choice",
+      "module": "multimeter",
+      "question": "用万用表测量220V/380V市电，应选择哪个挡位？",
+      "options": [
+        { "key": "A", "text": "交流电压挡（AC V）" },
+        { "key": "B", "text": "直流电压挡（DC V）" },
+        { "key": "C", "text": "电阻挡（Ω）" },
+        { "key": "D", "text": "蜂鸣挡" }
+      ],
+      "answer": "A",
+      "score": 2,
+      "explanation": "市电为交流电，用交流电压挡（AC V）测量"
+    },
+    {
+      "id": 10,
+      "type": "single-choice",
+      "module": "lock",
+      "question": "自锁回路松开启动按钮后仍能保持得电，靠的是？",
+      "options": [
+        { "key": "A", "text": "自身常开触点" },
+        { "key": "B", "text": "对方常闭触点" },
+        { "key": "C", "text": "启动按钮持续按下" },
+        { "key": "D", "text": "外部定时器" }
+      ],
+      "answer": "A",
+      "score": 2,
+      "explanation": "自锁用接触器/继电器自身常开触点保持回路得电"
+    },
+    {
+      "id": 11,
+      "type": "single-choice",
+      "module": "lock",
+      "question": "实现互锁时，要把对方回路的什么触点串进本回路？",
+      "options": [
+        { "key": "A", "text": "对方常开触点" },
+        { "key": "B", "text": "对方常闭触点" },
+        { "key": "C", "text": "自身常开触点" },
+        { "key": "D", "text": "自身常闭触点" }
+      ],
+      "answer": "B",
+      "score": 2,
+      "explanation": "互锁把对方常闭触点串进本回路，对方动作时本回路断开"
+    },
+    {
+      "id": 12,
+      "type": "single-choice",
+      "module": "button",
+      "question": "按钮的文字符号是？",
+      "options": [
+        { "key": "A", "text": "KA" },
+        { "key": "B", "text": "KM" },
+        { "key": "C", "text": "SB" },
+        { "key": "D", "text": "FU" }
+      ],
+      "answer": "C",
+      "score": 2,
+      "explanation": "按钮文字符号为SB，中间继电器KA、交流接触器KM、熔断器FU"
+    },
+    {
+      "id": 13,
+      "type": "single-choice",
+      "module": "relay",
+      "question": "中间继电器的文字符号是？",
+      "options": [
+        { "key": "A", "text": "SB" },
+        { "key": "B", "text": "KA" },
+        { "key": "C", "text": "KM" },
+        { "key": "D", "text": "FU" }
+      ],
+      "answer": "B",
+      "score": 2,
+      "explanation": "中间继电器文字符号为KA"
+    },
+    {
+      "id": 14,
+      "type": "single-choice",
+      "module": "contactor",
+      "question": "交流接触器的文字符号是？",
+      "options": [
+        { "key": "A", "text": "KM" },
+        { "key": "B", "text": "KA" },
+        { "key": "C", "text": "SB" },
+        { "key": "D", "text": "FU" }
+      ],
+      "answer": "A",
+      "score": 2,
+      "explanation": "交流接触器文字符号为KM"
+    },
+    {
+      "id": 15,
+      "type": "single-choice",
+      "module": "plc-basic",
+      "question": "PLC的DI指的是什么？",
+      "options": [
+        { "key": "A", "text": "数字量输出" },
+        { "key": "B", "text": "数字量输入" },
+        { "key": "C", "text": "模拟量输入" },
+        { "key": "D", "text": "模拟量输出" }
+      ],
+      "answer": "B",
+      "score": 2,
+      "explanation": "DI为数字量输入，接收1/0两种状态信号"
+    },
+    {
+      "id": 16,
+      "type": "single-choice",
+      "module": "plc-basic",
+      "question": "PLC哪种输出方式可作为脉冲输出端控制伺服、步进？",
+      "options": [
+        { "key": "A", "text": "继电器输出" },
+        { "key": "B", "text": "电压输出" },
+        { "key": "C", "text": "电流输出" },
+        { "key": "D", "text": "晶体管输出" }
+      ],
+      "answer": "D",
+      "score": 2,
+      "explanation": "晶体管输出响应速度快，可作脉冲输出端控制伺服、步进"
+    },
+    {
+      "id": 17,
+      "type": "single-choice",
+      "module": "plc-io",
+      "question": "适配NPN传感器应使用哪种PLC输入接法？",
+      "options": [
+        { "key": "A", "text": "漏型输入（0V有效）" },
+        { "key": "B", "text": "源型输入（24V有效）" },
+        { "key": "C", "text": "电压输入" },
+        { "key": "D", "text": "电流输入" }
+      ],
+      "answer": "A",
+      "score": 2,
+      "explanation": "漏型输入为低电平有效（0V），适配NPN传感器"
+    },
+    {
+      "id": 18,
+      "type": "single-choice",
+      "module": "button",
+      "question": "常开触点又称为什么？",
+      "options": [
+        { "key": "A", "text": "动断触点" },
+        { "key": "B", "text": "动合触点" },
+        { "key": "C", "text": "主触点" },
+        { "key": "D", "text": "辅助触点" }
+      ],
+      "answer": "B",
+      "score": 2,
+      "explanation": "常开触点在通常情况下断开，又称动合触点"
+    },
+    {
+      "id": 19,
+      "type": "single-choice",
+      "module": "relay",
+      "question": "中间继电器线圈得电后，触点如何动作？",
+      "options": [
+        { "key": "A", "text": "常开闭合、常闭断开" },
+        { "key": "B", "text": "常开断开、常闭闭合" },
+        { "key": "C", "text": "所有触点闭合" },
+        { "key": "D", "text": "所有触点断开" }
+      ],
+      "answer": "A",
+      "score": 2,
+      "explanation": "线圈得电产生磁吸合衔铁，带动常开闭合、常闭断开"
+    },
+    {
+      "id": 20,
+      "type": "single-choice",
+      "module": "contactor",
+      "question": "交流接触器与中间继电器的主要区别是？",
+      "options": [
+        { "key": "A", "text": "价格更便宜" },
+        { "key": "B", "text": "只能通直流电" },
+        { "key": "C", "text": "没有线圈" },
+        { "key": "D", "text": "有主触点及灭弧装置" }
+      ],
+      "answer": "D",
+      "score": 2,
+      "explanation": "接触器有主触点并带灭弧装置，可控制大电流、大电压"
+    },
+    {
+      "id": 21,
+      "type": "judge",
+      "module": "low-voltage",
+      "question": "熔断器熔断后可以重复使用。",
+      "answer": false,
+      "score": 1,
+      "explanation": "熔断器靠熔体熔断切断电路，是一次性元件，熔断后需更换"
+    },
+    {
+      "id": 22,
+      "type": "judge",
+      "module": "power",
+      "question": "交流电没有正负极之分。",
+      "answer": true,
+      "score": 1,
+      "explanation": "AC交流电没有正负，DC直流电有正负"
+    },
+    {
+      "id": 23,
+      "type": "judge",
+      "module": "power",
+      "question": "直流电有正负极之分。",
+      "answer": true,
+      "score": 1,
+      "explanation": "DC直流电有正负，AC交流电没有正负"
+    },
+    {
+      "id": 24,
+      "type": "judge",
+      "module": "switch-ps",
+      "question": "开关电源选型时，容量应按负载总功率留出余量。",
+      "answer": true,
+      "score": 1,
+      "explanation": "开关电源有容量（功率）参数，选型按负载总功率留余量"
+    },
+    {
+      "id": 25,
+      "type": "judge",
+      "module": "low-voltage",
+      "question": "漏电保护器起人身触电保护作用。",
+      "answer": true,
+      "score": 1,
+      "explanation": "漏电保护器检测漏电电流，超过动作值自动跳闸，起人身触电保护作用"
+    },
+    {
+      "id": 26,
+      "type": "judge",
+      "module": "low-voltage",
+      "question": "空气开关适用于频繁地接通和切断电路。",
+      "answer": false,
+      "score": 1,
+      "explanation": "空气开关用于接通和切断电源电路，大电流但不频繁"
+    },
+    {
+      "id": 27,
+      "type": "judge",
+      "module": "multimeter",
+      "question": "万用表蜂鸣挡测量通断时，电路导通会发出响声。",
+      "answer": true,
+      "score": 1,
+      "explanation": "蜂鸣挡测通断，导通会响"
+    },
+    {
+      "id": 28,
+      "type": "judge",
+      "module": "multimeter",
+      "question": "万用表电阻挡（Ω）可以测量线圈电阻。",
+      "answer": true,
+      "score": 1,
+      "explanation": "电阻挡测通断、线圈电阻"
+    },
+    {
+      "id": 29,
+      "type": "judge",
+      "module": "lock",
+      "question": "硬接线互锁必须经过PLC程序才能实现。",
+      "answer": false,
+      "score": 1,
+      "explanation": "硬接线互锁是纯电路实现，不经PLC"
+    },
+    {
+      "id": 30,
+      "type": "judge",
+      "module": "lock",
+      "question": "互锁是指两个回路互相禁止对方动作。",
+      "answer": true,
+      "score": 1,
+      "explanation": "互锁把对方常闭触点串进本回路，实现互相禁止"
+    },
+    {
+      "id": 31,
+      "type": "judge",
+      "module": "button",
+      "question": "按钮属于主令电器。",
+      "answer": true,
+      "score": 1,
+      "explanation": "主令电器主要用来发指令，按钮是典型的主令电器"
+    },
+    {
+      "id": 32,
+      "type": "judge",
+      "module": "button",
+      "question": "按钮主要用于频繁地接通和切断大电流电路。",
+      "answer": false,
+      "score": 1,
+      "explanation": "按钮接通和切断的是小电流电路，且较为频繁"
+    },
+    {
+      "id": 33,
+      "type": "judge",
+      "module": "relay",
+      "question": "中间继电器线圈得电后，其常开触点闭合、常闭触点断开。",
+      "answer": true,
+      "score": 1,
+      "explanation": "线圈得电产生磁，吸合衔铁，带动常开闭合、常闭断开"
+    },
+    {
+      "id": 34,
+      "type": "judge",
+      "module": "relay",
+      "question": "中间继电器可以直接控制大电流负载。",
+      "answer": false,
+      "score": 1,
+      "explanation": "中间继电器用于控制小电流回路，控制大电流需交流接触器"
+    },
+    {
+      "id": 35,
+      "type": "judge",
+      "module": "contactor",
+      "question": "交流接触器不能控制大电流、大电压。",
+      "answer": false,
+      "score": 1,
+      "explanation": "交流接触器主触点带灭弧装置，可用于控制大电流、大电压"
+    },
+    {
+      "id": 36,
+      "type": "judge",
+      "module": "contactor",
+      "question": "交流接触器的主触点上带有灭弧装置。",
+      "answer": true,
+      "score": 1,
+      "explanation": "接触器主触点上有灭弧装置，用于控制大电流、大电压"
+    },
+    {
+      "id": 37,
+      "type": "judge",
+      "module": "plc-basic",
+      "question": "AD的作用是把模拟量转换为数字量。",
+      "answer": true,
+      "score": 1,
+      "explanation": "AD为模拟量转数字量，用于AI信号采集"
+    },
+    {
+      "id": 38,
+      "type": "judge",
+      "module": "plc-basic",
+      "question": "DA的作用是把数字量转换为模拟量。",
+      "answer": true,
+      "score": 1,
+      "explanation": "DA为数字量转模拟量，用于AO信号输出"
+    },
+    {
+      "id": 39,
+      "type": "judge",
+      "module": "plc-io",
+      "question": "源型输入接法把输入公共端接0V。",
+      "answer": true,
+      "score": 1,
+      "explanation": "源型接法输入公共端接0V，漏型接法输入公共端接24V"
+    },
+    {
+      "id": 40,
+      "type": "judge",
+      "module": "pneumatic",
+      "question": "节流阀用于调节气路流量，控制气缸动作速度。",
+      "answer": true,
+      "score": 1,
+      "explanation": "节流阀调节气路流量，常与气缸配合调速（排气节流）"
+    },
+    {
+      "id": 41,
+      "type": "match",
+      "module": "low-voltage",
+      "question": "请将左侧电器与右侧对应的文字符号连线。",
+      "left": [
+        { "key": "a", "text": "按钮" },
+        { "key": "b", "text": "中间继电器" },
+        { "key": "c", "text": "交流接触器" },
+        { "key": "d", "text": "熔断器" }
+      ],
+      "right": [
+        { "key": "1", "text": "FU" },
+        { "key": "2", "text": "SB" },
+        { "key": "3", "text": "KM" },
+        { "key": "4", "text": "KA" }
+      ],
+      "answer": { "a": "2", "b": "4", "c": "3", "d": "1" },
+      "score": 8,
+      "explanation": "按钮SB、中间继电器KA、交流接触器KM、熔断器FU"
+    },
+    {
+      "id": 42,
+      "type": "match",
+      "module": "multimeter",
+      "question": "请将左侧万用表挡位与右侧测量对象连线。",
+      "left": [
+        { "key": "a", "text": "交流电压挡 AC V" },
+        { "key": "b", "text": "直流电压挡 DC V" },
+        { "key": "c", "text": "电阻挡 Ω" },
+        { "key": "d", "text": "蜂鸣挡" }
+      ],
+      "right": [
+        { "key": "1", "text": "线圈电阻" },
+        { "key": "2", "text": "24V/0V直流电" },
+        { "key": "3", "text": "通断检测" },
+        { "key": "4", "text": "220V/380V市电" }
+      ],
+      "answer": { "a": "4", "b": "2", "c": "1", "d": "3" },
+      "score": 8,
+      "explanation": "AC V挡测市电、DC V挡测24V/0V直流、Ω挡测线圈电阻、蜂鸣挡测通断"
+    },
+    {
+      "id": 43,
+      "type": "match",
+      "module": "plc-basic",
+      "question": "请将左侧PLC信号类型与右侧定义连线。",
+      "left": [
+        { "key": "a", "text": "DI" },
+        { "key": "b", "text": "DO" },
+        { "key": "c", "text": "AI" },
+        { "key": "d", "text": "AO" }
+      ],
+      "right": [
+        { "key": "1", "text": "模拟量输出" },
+        { "key": "2", "text": "数字量输入" },
+        { "key": "3", "text": "模拟量输入" },
+        { "key": "4", "text": "数字量输出" }
+      ],
+      "answer": { "a": "2", "b": "4", "c": "3", "d": "1" },
+      "score": 8,
+      "explanation": "DI数字量输入、DO数字量输出、AI模拟量输入、AO模拟量输出"
+    },
+    {
+      "id": 44,
+      "type": "match",
+      "module": "plc-io",
+      "question": "请将左侧PLC输入接法与右侧对应特征连线。",
+      "left": [
+        { "key": "a", "text": "漏型输入" },
+        { "key": "b", "text": "漏型接法" },
+        { "key": "c", "text": "源型输入" },
+        { "key": "d", "text": "源型接法" }
+      ],
+      "right": [
+        { "key": "1", "text": "输入公共端接0V" },
+        { "key": "2", "text": "24V时有信号（适配PNP）" },
+        { "key": "3", "text": "输入公共端接24V" },
+        { "key": "4", "text": "0V时有信号（适配NPN）" }
+      ],
+      "answer": { "a": "4", "b": "3", "c": "2", "d": "1" },
+      "score": 8,
+      "explanation": "漏型输入0V有效适配NPN，漏型接法公共端接24V；源型输入24V有效适配PNP，源型接法公共端接0V"
+    },
+    {
+      "id": 45,
+      "type": "match",
+      "module": "low-voltage",
+      "question": "请将左侧保护器件与右侧对应功能连线。",
+      "left": [
+        { "key": "a", "text": "磁脱扣" },
+        { "key": "b", "text": "热脱扣" },
+        { "key": "c", "text": "漏电保护器" },
+        { "key": "d", "text": "熔断器" }
+      ],
+      "right": [
+        { "key": "1", "text": "熔断后需更换" },
+        { "key": "2", "text": "过载保护" },
+        { "key": "3", "text": "人身触电保护" },
+        { "key": "4", "text": "短路保护" }
+      ],
+      "answer": { "a": "4", "b": "2", "c": "3", "d": "1" },
+      "score": 8,
+      "explanation": "磁脱扣短路保护、热脱扣过载保护、漏电保护器人身触电保护、熔断器熔断需更换"
+    }
+  ]
+}

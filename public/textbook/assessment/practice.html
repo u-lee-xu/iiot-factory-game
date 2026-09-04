@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>练习模式 - 星宇培训</title>
+  <link rel="stylesheet" href="assessment.css">
+</head>
+<body data-page="practice" data-mode="practice">
+  <header class="assess-header">
+    <div class="brand">
+      <img class="brand-logo" src="assets/images/xingyu-logo.jpg" alt="星宇">
+      <a href="index.html">星宇培训练习</a>
+      <span class="h-mode-tag">练习模式 · 即时反馈 · 可反复做</span>
+    </div>
+    <div class="h-actions">
+      <span class="h-score" id="practice-stats"></span>
+      <a class="h-back" href="index.html">返回首页</a>
+    </div>
+  </header>
+
+  <div class="assess-container">
+    <div class="filter-bar" id="filter-bar"></div>
+
+    <div class="assess-nav">
+      <div class="nav-stats" id="nav-stats"></div>
+      <div class="nav-numbers" id="nav-numbers"></div>
+    </div>
+
+    <div class="question-card">
+      <div class="question-wrap" id="question-wrap">
+        <div class="empty-tip">加载中…</div>
+      </div>
+    </div>
+
+    <div class="assess-footer">
+      <span id="question-counter"></span>
+      <div class="progress-bar" style="flex:1;margin:0 12px"><div class="fill" id="progress-fill" style="width:0%"></div></div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="modal">
+    <div class="modal">
+      <h3 id="modal-title"></h3>
+      <p id="modal-text"></p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="modal-cancel" style="display:none">取消</button>
+        <button class="btn btn-primary" id="modal-ok">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="assess-page-footer">练习模式：答题即判对错，可反复练习</div>
+
+  <script src="assessment.js"></script>
+</body>
+</html>

@@ -159,6 +159,17 @@ async function init() {
     success INTEGER NOT NULL,
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS exam_results (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    score REAL NOT NULL,
+    pass INTEGER NOT NULL,
+    module_scores TEXT DEFAULT '{}',
+    wrong_ids TEXT DEFAULT '[]',
+    duration_sec INTEGER DEFAULT 0,
+    exam_time TEXT NOT NULL,
+    created_at TEXT DEFAULT (datetime('now', 'localtime'))
+  )`);
 
   // 迁移：旧库补充列
   const info = db.exec('PRAGMA table_info(students)');
@@ -583,6 +594,37 @@ function cleanupExpiredSessions() {
   if (db.getRowsModified && db.getRowsModified() > 0) save();
 }
 
+// ===== 星宇培训考核成绩 =====
+function addExamResult(r) {
+  exec(`INSERT INTO exam_results (name, score, pass, module_scores, wrong_ids, duration_sec, exam_time)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [r.name, r.score, r.pass ? 1 : 0, JSON.stringify(r.moduleScores || {}), JSON.stringify(r.wrongIds || []), r.durationSec || 0, r.examTime || new Date().toISOString()]);
+  save();
+}
+
+function findExamResultByName(name) {
+  const rows = db.exec('SELECT * FROM exam_results WHERE name = ? ORDER BY id DESC LIMIT 1', [name]);
+  if (!rows.length || !rows[0].values.length) return null;
+  return rowToExamResult(rows[0]);
+}
+
+function listExamResults() {
+  const rows = db.exec('SELECT * FROM exam_results ORDER BY id DESC');
+  if (!rows.length) return [];
+  return rows[0].values.map(v => rowToExamResult({ columns: rows[0].columns, values: [v] }));
+}
+
+function rowToExamResult(row) {
+  const cols = row.columns;
+  const v = row.values[0];
+  const obj = {};
+  cols.forEach((c, i) => { obj[c] = v[i]; });
+  obj.pass = obj.pass === 1 || obj.pass === true;
+  try { obj.module_scores = JSON.parse(obj.module_scores || '{}'); } catch (e) { obj.module_scores = {}; }
+  try { obj.wrong_ids = JSON.parse(obj.wrong_ids || '[]'); } catch (e) { obj.wrong_ids = []; }
+  return obj;
+}
+
 module.exports = {
   init, save, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
@@ -593,5 +635,7 @@ module.exports = {
   recordLoginAudit, incrementLoginCount, awardAchievements, awardTeacherAchievements, markLoginAchNotified,
   addBugReport, listBugReports, deleteBugReport, recordLogin, loginAchievementIds, newlyAwardedLoginIds,
   // 工资 & 商城
-  localDateString, salaryRate, calcStudentXP, getWallet, claimSalary, addInventory, consumeInventory, setCoins
+  localDateString, salaryRate, calcStudentXP, getWallet, claimSalary, addInventory, consumeInventory, setCoins,
+  // 星宇培训考核成绩
+  addExamResult, findExamResultByName, listExamResults
 };
