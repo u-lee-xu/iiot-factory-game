@@ -382,6 +382,11 @@
         $('btn-refresh').addEventListener('click', loadAll);
         $('btn-roster-add').addEventListener('click', addRosterNames);
         $('roster-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') addRosterNames(); });
+        $('roster-list').addEventListener('click', function (e) {
+          var btn = e.target.closest ? e.target.closest('.rm') : null;
+          if (!btn) return;
+          delRoster(btn.dataset.name);
+        });
         $('btn-exam-open').addEventListener('click', function () { toggleExam(true); });
         $('btn-exam-close').addEventListener('click', function () { toggleExam(false); });
         $('btn-roster-on').addEventListener('click', function () { toggleRoster(true); });
