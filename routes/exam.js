@@ -1,7 +1,17 @@
 const express = require('express');
 const crypto = require('crypto');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 const db = require('../db');
+
+// 管理员登录限流：每 IP 10 次/分钟，防暴力破解
+const adminLoginLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { ok: false, error: '登录尝试过于频繁，请 1 分钟后再试' }
+});
 
 // ===== 星宇培训考核系统（独立于闯关游戏）=====
 
@@ -41,7 +51,7 @@ router.post('/admin/close', requireAdmin, (req, res) => {
 });
 
 // 管理员登录
-router.post('/admin/login', async (req, res) => {
+router.post('/admin/login', adminLoginLimiter, async (req, res) => {
   const { password } = req.body || {};
   if (!password) return res.status(400).json({ ok: false, error: '请输入密码' });
   const ok = await db.verifyPassword(db.getExamAdminPassword(), String(password));
@@ -71,6 +81,13 @@ router.post('/result', (req, res) => {
   }
   if (typeof score !== 'number' || isNaN(score)) {
     return res.status(400).json({ ok: false, error: '缺少成绩' });
+  }
+  if (score < 0 || score > 100) {
+    return res.status(400).json({ ok: false, error: '成绩超出范围' });
+  }
+  const rosterEnabled = db.listExamStudents().length > 0;
+  if (rosterEnabled && !db.findExamStudent(name.trim())) {
+    return res.status(403).json({ ok: false, error: '该姓名不在学员名单中' });
   }
   if (db.findExamResultByName(name.trim())) {
     return res.status(409).json({ ok: false, error: '该姓名已完成考核，不能重复提交' });
