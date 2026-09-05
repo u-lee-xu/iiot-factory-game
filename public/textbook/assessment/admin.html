@@ -93,6 +93,7 @@
     </div>
     <div class="h-actions">
       <span class="h-mode-tag mode-exam" id="admin-user" style="display:none">管理员已登录</span>
+      <button class="btn btn-secondary btn-sm" id="btn-logout" style="display:none">退出登录</button>
       <a class="h-back" href="index.html">返回考核首页</a>
     </div>
   </header>
@@ -197,18 +198,29 @@
         $('login-view').classList.remove('hidden');
         $('manage-view').classList.add('hidden');
         $('admin-user').style.display = 'none';
+        $('btn-logout').style.display = 'none';
+        $('admin-password').focus();
       }
 
       function showManage() {
         $('login-view').classList.add('hidden');
         $('manage-view').classList.remove('hidden');
         $('admin-user').style.display = 'inline-block';
+        $('btn-logout').style.display = 'inline-flex';
         loadAll();
       }
 
       function formatDur(sec) {
         sec = Number(sec || 0);
         return sec >= 60 ? Math.floor(sec / 60) + '分' + (sec % 60) + '秒' : sec + '秒';
+      }
+
+      function formatTime(iso) {
+        if (!iso) return '';
+        var d = new Date(iso);
+        if (isNaN(d.getTime())) return String(iso);
+        var p = function (n) { return String(n).padStart(2, '0'); };
+        return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
       }
 
       function loadAll() {
@@ -295,7 +307,7 @@
               '<td class="' + (r.pass ? 'pass' : 'fail') + '">' + Number(r.score) + '</td>' +
               '<td class="' + (r.pass ? 'pass' : 'fail') + '">' + (r.pass ? '合格' : '未合格') + '</td>' +
               '<td>' + formatDur(r.duration_sec) + '</td>' +
-              '<td>' + esc(r.exam_time || '') + '</td>' +
+              '<td>' + esc(formatTime(r.exam_time)) + '</td>' +
               '<td><button class="del-btn" onclick="window.__delResult(' + Number(r.id) + ', \'' + esc(r.name) + '\')">删除记录</button></td>' +
               '</tr>';
           }).join('');
@@ -326,7 +338,7 @@
         var csvEsc = function (s) { return '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"'; };
         var rows = [['姓名', '分数', '结果', '用时(秒)', '考核时间', '提交时间']];
         allResults.forEach(function (r) {
-          rows.push([r.name, r.score, r.pass ? '合格' : '未合格', r.duration_sec, r.exam_time || '', r.created_at || '']);
+          rows.push([r.name, r.score, r.pass ? '合格' : '未合格', r.duration_sec, formatTime(r.exam_time), formatTime(r.created_at)]);
         });
         var csv = '\ufeff' + rows.map(function (row) { return row.map(csvEsc).join(','); }).join('\n');
         var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -348,6 +360,7 @@
         $('roster-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') addRosterNames(); });
         $('btn-exam-open').addEventListener('click', function () { toggleExam(true); });
         $('btn-exam-close').addEventListener('click', function () { toggleExam(false); });
+        $('btn-logout').addEventListener('click', function () { logout(); });
         $('btn-pwd').addEventListener('click', function () {
           $('pwd-form').classList.toggle('show');
           $('pwd-msg').textContent = '';
