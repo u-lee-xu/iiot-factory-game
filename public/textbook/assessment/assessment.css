@@ -308,6 +308,8 @@ html, body {
 
 .option:hover { border-color: var(--brand); background: var(--brand-soft); }
 
+.option:active { transform: scale(0.97); }
+
 .option .opt-key {
   width: 26px;
   height: 26px;
@@ -322,8 +324,21 @@ html, body {
   flex-shrink: 0;
 }
 
-.option.selected { border-color: var(--brand); background: var(--brand-soft); }
-.option.selected .opt-key { background: var(--brand); border-color: var(--brand); color: #fff; }
+.option.selected {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(52, 81, 178, 0.3);
+  animation: opt-pop 0.2s ease;
+}
+
+.option.selected .opt-key { background: #fff; border-color: #fff; color: var(--brand); }
+
+@keyframes opt-pop {
+  0% { transform: scale(0.94); }
+  70% { transform: scale(1.02); }
+  100% { transform: scale(1); }
+}
 
 .option.correct { border-color: var(--ok); background: var(--ok-soft); }
 .option.correct .opt-key { background: var(--ok); border-color: var(--ok); color: #fff; }
@@ -596,7 +611,15 @@ html, body {
   padding: 40px 16px 10px;
 }
 
-.entry-hero h1 { font-size: 26px; color: var(--text); margin-bottom: 8px; }
+.entry-hero h1 { font-size: 26px; color: var(--text); margin-bottom: 8px; line-height: 1.4; }
+
+.title-br { display: none; }
+
+@media (max-width: 640px) {
+  .title-dot { display: none; }
+  .title-br { display: block; }
+  .entry-hero h1 { font-size: 22px; line-height: 1.5; }
+}
 
 .entry-hero p { color: var(--text-2); font-size: 14px; }
 

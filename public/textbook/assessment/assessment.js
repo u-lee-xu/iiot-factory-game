@@ -20,6 +20,7 @@
     timer: null,
     remaining: 0,
     submitted: false,
+    pendingRender: false,
     warned300: false,
     warned60: false
   };
@@ -318,9 +319,17 @@
       wrap.querySelectorAll('.option').forEach(function (el) {
         el.addEventListener('click', function () {
           if (state.mode === 'practice' && hasAnswer(q.id)) return;
+          if (state.pendingRender) return;
           state.answers[q.id] = el.dataset.key;
           saveState();
-          if (state.mode === 'practice') renderQuestion();
+          if (state.mode === 'practice') {
+            state.pendingRender = true;
+            wrap.querySelectorAll('.option').forEach(function (o) { o.classList.remove('selected'); });
+            el.classList.add('selected');
+            setTimeout(function () { state.pendingRender = false; renderQuestion(); }, 350);
+          } else {
+            renderQuestion();
+          }
         });
       });
     }
@@ -329,9 +338,17 @@
       wrap.querySelectorAll('.judge-btn').forEach(function (el) {
         el.addEventListener('click', function () {
           if (state.mode === 'practice' && hasAnswer(q.id)) return;
+          if (state.pendingRender) return;
           state.answers[q.id] = el.dataset.val === 'true';
           saveState();
-          if (state.mode === 'practice') renderQuestion();
+          if (state.mode === 'practice') {
+            state.pendingRender = true;
+            wrap.querySelectorAll('.judge-btn').forEach(function (b) { b.classList.remove('selected-true'); b.classList.remove('selected-false'); });
+            el.classList.add(el.dataset.val === 'true' ? 'selected-true' : 'selected-false');
+            setTimeout(function () { state.pendingRender = false; renderQuestion(); }, 350);
+          } else {
+            renderQuestion();
+          }
         });
       });
     }
