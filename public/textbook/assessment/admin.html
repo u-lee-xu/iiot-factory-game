@@ -144,13 +144,17 @@
         <div class="admin-section-head">
           <h3>📋 学员名单</h3>
           <span class="admin-section-hint" id="roster-hint"></span>
+          <span style="flex:1"></span>
+          <span class="switch-state" id="roster-state">状态检测中…</span>
+          <button class="btn btn-ok btn-sm" id="btn-roster-on" style="display:none">启用名单校验</button>
+          <button class="btn btn-secondary btn-sm" id="btn-roster-off" style="display:none">禁止名单校验</button>
         </div>
         <div class="roster-input-row">
           <input id="roster-input" class="modal-input" placeholder="输入姓名，用逗号/空格/换行分隔" style="flex:1;margin:0">
           <button class="btn btn-primary" id="btn-roster-add">添加</button>
         </div>
         <div id="roster-list" class="roster-list"><span class="empty-tip" style="padding:16px">加载中…</span></div>
-        <div style="font-size:12px;color:var(--text-2);margin-top:8px">启用名单后，学员只能用名单中的姓名参加考核；名单为空则不限制。</div>
+        <div style="font-size:12px;color:var(--text-2);margin-top:8px">启用后学员只能用名单中的姓名参加考核；禁用后学员可自由填写姓名。</div>
       </div>
 
       <div class="admin-section" style="margin-top:16px">
@@ -234,7 +238,24 @@
         return api('/status').then(function (d) {
           if (!d.ok) return;
           setExamStatusView(!!d.data.open);
+          setRosterStatusView(!!d.data.rosterEnabled);
         }).catch(function () {});
+      }
+
+      function setRosterStatusView(enabled) {
+        var state = $('roster-state');
+        state.textContent = enabled ? '● 名单校验已启用' : '○ 名单校验已禁用';
+        state.className = 'switch-state ' + (enabled ? 'on' : 'off');
+        $('btn-roster-on').style.display = enabled ? 'none' : 'inline-flex';
+        $('btn-roster-off').style.display = enabled ? 'inline-flex' : 'none';
+      }
+
+      function toggleRoster(enabled) {
+        api('/admin/roster', { method: 'POST', body: { enabled: enabled } }).then(function (d) {
+          if (!d.ok) { alert(d.error || '操作失败'); return; }
+          setRosterStatusView(!!d.data.rosterEnabled);
+          alert(enabled ? '名单校验已启用：学员只能用名单内的姓名参加考核' : '名单校验已禁用：学员可自由填写姓名');
+        });
       }
 
       function setExamStatusView(open) {
@@ -265,7 +286,7 @@
           }
           box.innerHTML = students.map(function (s) {
             return '<span class="roster-chip">' + esc(s.name) +
-              '<button class="rm" title="从名单删除" onclick="window.__delRoster(\'' + esc(s.name) + '\')">×</button></span>';
+              '<button class="rm" data-name="' + esc(s.name) + '" title="从名单删除">×</button></span>';
           }).join('');
         }).catch(function () {});
       }
@@ -273,7 +294,10 @@
       function delRoster(name) {
         if (!confirm('从学员名单中删除「' + name + '」？')) return;
         api('/students/' + encodeURIComponent(name), { method: 'DELETE' }).then(function (d) {
-          if (d.ok) loadRoster();
+          if (!d.ok) { alert(d.error || '删除失败'); return; }
+          loadRoster();
+        }).catch(function (e) {
+          alert('删除失败：' + (e && e.message ? e.message : '请重试'));
         });
       }
       window.__delRoster = delRoster;
@@ -360,6 +384,8 @@
         $('roster-input').addEventListener('keydown', function (e) { if (e.key === 'Enter') addRosterNames(); });
         $('btn-exam-open').addEventListener('click', function () { toggleExam(true); });
         $('btn-exam-close').addEventListener('click', function () { toggleExam(false); });
+        $('btn-roster-on').addEventListener('click', function () { toggleRoster(true); });
+        $('btn-roster-off').addEventListener('click', function () { toggleRoster(false); });
         $('btn-logout').addEventListener('click', function () { logout(); });
         $('btn-pwd').addEventListener('click', function () {
           $('pwd-form').classList.toggle('show');

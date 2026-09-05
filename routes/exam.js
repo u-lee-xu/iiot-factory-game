@@ -35,7 +35,7 @@ function requireAdmin(req, res, next) {
 
 // 考核开关状态（公开，学员端/入口页查询）
 router.get('/status', (req, res) => {
-  res.json({ ok: true, data: { open: db.getExamOpen() } });
+  res.json({ ok: true, data: { open: db.getExamOpen(), rosterEnabled: db.getRosterEnabled() } });
 });
 
 // 管理员开启考试
@@ -48,6 +48,13 @@ router.post('/admin/open', requireAdmin, (req, res) => {
 router.post('/admin/close', requireAdmin, (req, res) => {
   db.setExamOpen(false);
   res.json({ ok: true, data: { open: false } });
+});
+
+// 管理员切换名单校验开关
+router.post('/admin/roster', requireAdmin, (req, res) => {
+  const enabled = !!(req.body && req.body.enabled);
+  db.setRosterEnabled(enabled);
+  res.json({ ok: true, data: { rosterEnabled: enabled } });
 });
 
 // 管理员登录
@@ -85,7 +92,7 @@ router.post('/result', (req, res) => {
   if (score < 0 || score > 100) {
     return res.status(400).json({ ok: false, error: '成绩超出范围' });
   }
-  const rosterEnabled = db.listExamStudents().length > 0;
+  const rosterEnabled = db.getRosterEnabled();
   if (rosterEnabled && !db.findExamStudent(name.trim())) {
     return res.status(403).json({ ok: false, error: '该姓名不在学员名单中' });
   }
@@ -107,8 +114,7 @@ router.post('/result', (req, res) => {
 // 按姓名查询是否已考核（学员端开始考试前校验，含名单校验）
 router.get('/check', (req, res) => {
   const name = String(req.query.name || '').trim();
-  const students = db.listExamStudents();
-  const rosterEnabled = students.length > 0;
+  const rosterEnabled = db.getRosterEnabled();
   let inRoster = false;
   if (name) inRoster = !!db.findExamStudent(name);
   if (!name) return res.json({ ok: true, exam: null, roster: { enabled: rosterEnabled, inList: inRoster } });
