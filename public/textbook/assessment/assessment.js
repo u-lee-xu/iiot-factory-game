@@ -857,6 +857,10 @@
 
     var total = calcTotal(state.questions, state.answers);
     var moduleScores = calcModuleScores(state.questions, state.answers);
+    var questionScores = {};
+    state.questions.forEach(function (q) {
+      questionScores[q.id] = scoreQuestion(q, state.answers[q.id]);
+    });
     var wrongIds = state.questions.filter(function (q) { return scoreQuestion(q, state.answers[q.id]) < q.score; }).map(function (q) { return q.id; });
 
     var result = {
@@ -888,6 +892,7 @@
           score: result.score,
           pass: result.pass,
           moduleScores: result.moduleScores,
+          questionScores: questionScores,
           wrongIds: result.wrongIds,
           durationSec: result.durationSec,
           examTime: result.examTime

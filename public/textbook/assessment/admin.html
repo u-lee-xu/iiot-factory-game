@@ -158,7 +158,10 @@
       </div>
 
       <div class="admin-section" style="margin-top:16px">
-        <div class="admin-section-head"><h3>📊 考试成绩</h3></div>
+        <div class="admin-section-head">
+          <h3>📊 考试成绩</h3>
+          <span style="font-size:12px;color:var(--text-2)" id="result-count"></span>
+        </div>
         <div class="admin-table">
           <table>
             <thead>
@@ -167,6 +170,14 @@
             <tbody id="result-body"><tr><td class="empty" colspan="6">加载中…</td></tr></tbody>
           </table>
         </div>
+      </div>
+
+      <div class="admin-section" style="margin-top:16px">
+        <div class="admin-section-head">
+          <h3>📈 题目分析</h3>
+          <span style="font-size:12px;color:var(--text-2)">每题正确率（按答对人数 ÷ 考试人数）</span>
+        </div>
+        <div id="question-analysis"><span class="empty-tip" style="padding:16px">暂无数据</span></div>
       </div>
     </div>
   </div>
@@ -320,22 +331,65 @@
         return api('/results').then(function (d) {
           if (!d.ok) return;
           allResults = d.data || [];
-          var body = $('result-body');
-          if (!allResults.length) {
-            body.innerHTML = '<tr><td class="empty" colspan="6">暂无考核成绩。学员完成考核后自动记录。</td></tr>';
-            return;
-          }
-          body.innerHTML = allResults.map(function (r) {
-            return '<tr>' +
-              '<td><b>' + esc(r.name) + '</b></td>' +
-              '<td class="' + (r.pass ? 'pass' : 'fail') + '">' + Number(r.score) + '</td>' +
-              '<td class="' + (r.pass ? 'pass' : 'fail') + '">' + (r.pass ? '合格' : '未合格') + '</td>' +
-              '<td>' + formatDur(r.duration_sec) + '</td>' +
-              '<td>' + esc(formatTime(r.exam_time)) + '</td>' +
-              '<td><button class="del-btn" onclick="window.__delResult(' + Number(r.id) + ', \'' + esc(r.name) + '\')">删除记录</button></td>' +
-              '</tr>';
-          }).join('');
+          renderResults();
+          renderQuestionAnalysis();
         }).catch(function () {});
+      }
+
+      function renderResults() {
+        var body = $('result-body');
+        $('result-count').textContent = allResults.length ? '（共 ' + allResults.length + ' 次考核）' : '';
+        if (!allResults.length) {
+          body.innerHTML = '<tr><td class="empty" colspan="6">暂无考核成绩。学员完成考核后自动记录。</td></tr>';
+          return;
+        }
+        body.innerHTML = allResults.map(function (r) {
+          return '<tr>' +
+            '<td><b>' + esc(r.name) + '</b></td>' +
+            '<td class="' + (r.pass ? 'pass' : 'fail') + '">' + Number(r.score) + '</td>' +
+            '<td class="' + (r.pass ? 'pass' : 'fail') + '">' + (r.pass ? '合格' : '未合格') + '</td>' +
+            '<td>' + formatDur(r.duration_sec) + '</td>' +
+            '<td>' + esc(formatTime(r.exam_time)) + '</td>' +
+            '<td><button class="btn btn-secondary btn-sm" onclick="window.__detail(' + Number(r.id) + ')">每题详情</button> ' +
+            '<button class="del-btn" onclick="window.__delResult(' + Number(r.id) + ', \'' + esc(r.name) + '\')">删除记录</button></td>' +
+            '</tr>';
+        }).join('');
+      }
+
+      function renderQuestionAnalysis() {
+        var box = $('question-analysis');
+        var n = allResults.length;
+        if (!n) {
+          box.innerHTML = '<span class="empty-tip" style="padding:16px">暂无数据</span>';
+          return;
+        }
+        // 题目信息（从考试记录里的 question_scores 反推 ID 集，需题库；题库不可得时用记录里出现过的题）
+        var qIds = {};
+        var qScoresSum = {};
+        var qTotal = {};
+        allResults.forEach(function (r) {
+          var qs = r.question_scores || {};
+          Object.keys(qs).forEach(function (qid) {
+            qIds[qid] = true;
+            qScoresSum[qid] = (qScoresSum[qid] || 0) + Number(qs[qid]);
+            qTotal[qid] = (qTotal[qid] || 0) + 1;
+          });
+        });
+        var rows = Object.keys(qIds).map(function (qid) {
+          var correctRate = Math.round(qScoresSum[qid] / qTotal[qid] / 2 * 100); // 2分为满分假设
+          return { qid: qid, rate: correctRate };
+        }).sort(function (a, b) { return a.rate - b.rate; });
+
+        box.innerHTML = '<div style="display:flex;flex-direction:column;gap:8px">' +
+          rows.map(function (r) {
+            var cls = r.rate >= 80 ? 'pass' : (r.rate < 60 ? 'fail' : '');
+            return '<div style="display:flex;align-items:center;gap:10px;font-size:13px">' +
+              '<span style="width:44px;flex-shrink:0">题 ' + r.qid + '</span>' +
+              '<div class="m-bar" style="flex:1;height:10px;background:var(--bg-soft);border-radius:999px;overflow:hidden;border:1px solid var(--border)">' +
+              '<div class="fill ' + cls + '" style="width:' + r.rate + '%"></div></div>' +
+              '<span class="' + cls + '" style="width:40px;text-align:right;font-weight:600">' + r.rate + '%</span>' +
+              '</div>';
+          }).join('') + '</div>';
       }
 
       function delResult(id, name) {
@@ -346,6 +400,37 @@
         });
       }
       window.__delResult = delResult;
+
+      function showDetail(id) {
+        var r = null;
+        allResults.forEach(function (x) { if (Number(x.id) === id) r = x; });
+        if (!r) { alert('未找到记录'); return; }
+        var qs = r.question_scores || {};
+        var keys = Object.keys(qs).sort(function (a, b) { return Number(a) - Number(b); });
+        var html = '<div style="font-size:14px;line-height:2">';
+        html += '<div><b>' + esc(r.name) + '</b>　总分 <b class="' + (r.pass ? 'pass' : 'fail') + '">' + Number(r.score) + '</b>　用时 ' + formatDur(r.duration_sec) + '</div>';
+        html += '<div style="margin:8px 0;border-top:1px solid var(--border)"></div>';
+        keys.forEach(function (qid) {
+          var got = Number(qs[qid]);
+          var ok = got > 0;
+          html += '<div style="display:flex;align-items:center;gap:8px">' +
+            '<span style="width:34px">题' + qid + '</span>' +
+            '<span class="' + (ok ? 'pass' : 'fail') + '" style="font-weight:700">' + (ok ? '✓' : '✗') + '</span>' +
+            '<span style="width:50px;text-align:right">' + got + '分</span>' +
+            '</div>';
+        });
+        html += '</div>';
+        var mask = document.createElement('div');
+        mask.className = 'modal-mask';
+        mask.id = 'detail-mask';
+        mask.innerHTML = '<div class="modal" style="max-width:420px;max-height:80vh;overflow:auto">' +
+          '<h3>每题得分详情</h3>' + html +
+          '<div class="modal-actions"><button class="btn btn-primary" onclick="this.closest(\'.modal-mask\').remove()">关闭</button></div></div>';
+        document.body.appendChild(mask);
+        mask.classList.add('show');
+        mask.addEventListener('click', function (e) { if (e.target === mask) mask.remove(); });
+      }
+      window.__detail = showDetail;
 
       function loadStats() {
         return api('/stats').then(function (d) {

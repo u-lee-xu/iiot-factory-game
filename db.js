@@ -149,6 +149,7 @@ async function init() {
     score REAL NOT NULL,
     pass INTEGER NOT NULL,
     module_scores TEXT DEFAULT '{}',
+    question_scores TEXT DEFAULT '{}',
     wrong_ids TEXT DEFAULT '[]',
     duration_sec INTEGER DEFAULT 0,
     exam_time TEXT NOT NULL,
@@ -172,6 +173,9 @@ async function init() {
     const hashed = await hashPassword('admin123');
     examDb.exec(`INSERT INTO exam_admin (id, password) VALUES (1, ?)`, [hashed]);
   }
+  const hasQuestionScoresCol = examQueryAll('PRAGMA table_info(exam_results)').some(c => c.name === 'question_scores');
+  if (!hasQuestionScoresCol) examDb.exec("ALTER TABLE exam_results ADD COLUMN question_scores TEXT DEFAULT '{}'");
+  saveExam();
   const examAdminCols = examDb.exec('PRAGMA table_info(exam_admin)');
   const hasExamOpenCol = examAdminCols.length && examAdminCols[0].values.some(c => c[1] === 'exam_open');
   if (!hasExamOpenCol) examDb.exec('ALTER TABLE exam_admin ADD COLUMN exam_open INTEGER NOT NULL DEFAULT 0');
@@ -650,9 +654,9 @@ function cleanupExpiredSessions() {
 
 // ===== 星宇培训考核成绩（独立库 exam.db）=====
 function addExamResult(r) {
-  examExec(`INSERT INTO exam_results (name, score, pass, module_scores, wrong_ids, duration_sec, exam_time)
-    VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [r.name, r.score, r.pass ? 1 : 0, JSON.stringify(r.moduleScores || {}), JSON.stringify(r.wrongIds || []), r.durationSec || 0, r.examTime || new Date().toISOString()]);
+  examExec(`INSERT INTO exam_results (name, score, pass, module_scores, question_scores, wrong_ids, duration_sec, exam_time)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [r.name, r.score, r.pass ? 1 : 0, JSON.stringify(r.moduleScores || {}), JSON.stringify(r.questionScores || {}), JSON.stringify(r.wrongIds || []), r.durationSec || 0, r.examTime || new Date().toISOString()]);
   saveExam();
 }
 
@@ -679,6 +683,7 @@ function rowToExamResult(row) {
   const obj = Object.assign({}, row);
   obj.pass = obj.pass === 1 || obj.pass === true;
   try { obj.module_scores = JSON.parse(obj.module_scores || '{}'); } catch (e) { obj.module_scores = {}; }
+  try { obj.question_scores = JSON.parse(obj.question_scores || '{}'); } catch (e) { obj.question_scores = {}; }
   try { obj.wrong_ids = JSON.parse(obj.wrong_ids || '[]'); } catch (e) { obj.wrong_ids = []; }
   return obj;
 }
