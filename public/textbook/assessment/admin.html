@@ -191,6 +191,7 @@
       var API = '/api/exam';
       var TOKEN_KEY = 'xingyu-admin-token';
       var allResults = [];
+      var questionBank = null;
 
       function $(id) { return document.getElementById(id); }
       function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -405,30 +406,106 @@
         var r = null;
         allResults.forEach(function (x) { if (Number(x.id) === id) r = x; });
         if (!r) { alert('未找到记录'); return; }
+        if (questionBank) { renderDetailModal(r); return; }
+        // 首次：加载题库后渲染
+        fetch('questions.json').then(function (resp) { return resp.json(); }).then(function (d) {
+          questionBank = d;
+          renderDetailModal(r);
+        }).catch(function () {
+          questionBank = null;
+          renderDetailModal(r); // 题库不可用也渲染（仅显示对错得分）
+        });
+      }
+
+      function renderDetailModal(r) {
         var qs = r.question_scores || {};
+        var ans = r.answers || {};
         var keys = Object.keys(qs).sort(function (a, b) { return Number(a) - Number(b); });
         var html = '<div style="font-size:14px;line-height:2">';
         html += '<div><b>' + esc(r.name) + '</b>　总分 <b class="' + (r.pass ? 'pass' : 'fail') + '">' + Number(r.score) + '</b>　用时 ' + formatDur(r.duration_sec) + '</div>';
         html += '<div style="margin:8px 0;border-top:1px solid var(--border)"></div>';
-        keys.forEach(function (qid) {
-          var got = Number(qs[qid]);
-          var ok = got > 0;
-          html += '<div style="display:flex;align-items:center;gap:8px">' +
-            '<span style="width:34px">题' + qid + '</span>' +
-            '<span class="' + (ok ? 'pass' : 'fail') + '" style="font-weight:700">' + (ok ? '✓' : '✗') + '</span>' +
-            '<span style="width:50px;text-align:right">' + got + '分</span>' +
-            '</div>';
-        });
+        if (!keys.length) {
+          html += '<div style="color:var(--text-2)">该记录无单题数据（历史版本考核）。</div>';
+        } else {
+          keys.forEach(function (qid) {
+            var got = Number(qs[qid]);
+            var ok = got > 0;
+            var q = questionBank ? questionBank.questions.filter(function (x) { return String(x.id) === qid; })[0] : null;
+            var yours = ans[qid];
+            html += '<div style="border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-bottom:10px">';
+            html += '<div><span class="' + (ok ? 'pass' : 'fail') + '" style="font-weight:700">' + (ok ? '✓' : '✗') + '</span> ';
+            html += q ? '题' + qid + '（' + typeName(q.type) + '）：' + esc(q.question) : '题' + qid + '：' + (got + '分');
+            html += '　<span style="float:right">' + got + '分</span></div>';
+            if (q) {
+              html += '<div style="font-size:13px;color:var(--text-2);margin-top:6px">';
+              if (q.type === 'single-choice' || q.type === 'match') {
+                var correct = correctText(q, q.answer);
+                html += '你的答案：<b class="' + (ok ? 'pass' : 'fail') + '">' + esc(answerText(q, yours)) + '</b><br>';
+                html += '正确答案：<b class="pass">' + esc(correct) + '</b><br>';
+              } else {
+                var cText = q.answer === true ? '正确（√）' : '错误（×）';
+                var yText = yours === true ? '正确（√）' : (yours === false ? '错误（×）' : '未作答');
+                html += '你的答案：<b class="' + (ok ? 'pass' : 'fail') + '">' + esc(yText) + '</b><br>';
+                html += '正确答案：<b class="pass">' + cText + '</b><br>';
+              }
+              html += '解析：' + esc(q.explanation || '');
+              html += '</div>';
+            }
+            html += '</div>';
+          });
+        }
         html += '</div>';
         var mask = document.createElement('div');
         mask.className = 'modal-mask';
         mask.id = 'detail-mask';
-        mask.innerHTML = '<div class="modal" style="max-width:420px;max-height:80vh;overflow:auto">' +
+        mask.innerHTML = '<div class="modal" style="max-width:560px;max-height:80vh;overflow:auto">' +
           '<h3>每题得分详情</h3>' + html +
           '<div class="modal-actions"><button class="btn btn-primary" onclick="this.closest(\'.modal-mask\').remove()">关闭</button></div></div>';
         document.body.appendChild(mask);
         mask.classList.add('show');
         mask.addEventListener('click', function (e) { if (e.target === mask) mask.remove(); });
+      }
+
+      function typeName(t) {
+        if (t === 'single-choice') return '单选题';
+        if (t === 'judge') return '判断题';
+        if (t === 'match') return '连线题';
+        return t;
+      }
+
+      function correctText(q, answer) {
+        if (q.type === 'single-choice') {
+          var o = q.options.filter(function (x) { return x.key === answer; })[0];
+          return (o ? answer + '. ' + o.text : answer);
+        }
+        if (q.type === 'match') {
+          var parts = [];
+          q.left.forEach(function (l) {
+            var r = q.right.filter(function (x) { return x.key === answer[l.key]; })[0];
+            parts.push(l.text + '→' + (r ? r.text : ''));
+          });
+          return parts.join('，');
+        }
+        return answer === true ? '正确（√）' : '错误（×）';
+      }
+
+      function answerText(q, ans) {
+        if (ans === undefined || ans === null) return '未作答';
+        if (q.type === 'single-choice') {
+          var o = q.options.filter(function (x) { return x.key === ans; })[0];
+          return (o ? ans + '. ' + o.text : ans);
+        }
+        if (q.type === 'match') {
+          var parts = [];
+          q.left.forEach(function (l) {
+            if (ans[l.key] !== undefined) {
+              var r = q.right.filter(function (x) { return x.key === ans[l.key]; })[0];
+              parts.push(l.text + '→' + (r ? r.text : ''));
+            }
+          });
+          return parts.length ? parts.join('，') : '（未配对）';
+        }
+        return String(ans);
       }
       window.__detail = showDetail;
 

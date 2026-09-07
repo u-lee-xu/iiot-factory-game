@@ -82,7 +82,7 @@ router.post('/admin/password', requireAdmin, async (req, res) => {
 
 // 保存考核成绩（学员端提交，无需登录）
 router.post('/result', (req, res) => {
-  const { name, score, pass, moduleScores, questionScores, wrongIds, durationSec, examTime } = req.body || {};
+  const { name, score, pass, moduleScores, questionScores, wrongIds, answers, durationSec, examTime } = req.body || {};
   if (!name || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ ok: false, error: '缺少姓名' });
   }
@@ -106,6 +106,7 @@ router.post('/result', (req, res) => {
     moduleScores: moduleScores || {},
     questionScores: questionScores || {},
     wrongIds: wrongIds || [],
+    answers: answers || {},
     durationSec: durationSec || 0,
     examTime: examTime || new Date().toISOString()
   });

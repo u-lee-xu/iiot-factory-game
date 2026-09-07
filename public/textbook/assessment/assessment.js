@@ -894,6 +894,7 @@
           moduleScores: result.moduleScores,
           questionScores: questionScores,
           wrongIds: result.wrongIds,
+          answers: result.answers,
           durationSec: result.durationSec,
           examTime: result.examTime
         })
