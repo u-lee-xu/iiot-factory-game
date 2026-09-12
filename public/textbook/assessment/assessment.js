@@ -574,6 +574,27 @@
 
   /* ================= 练习模式 ================= */
   function initPractice() {
+    // 校验练习是否开启
+    fetch('/api/exam/status')
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        if (d.ok && d.data && !d.data.practiceOpen) {
+          openPracticeClosed();
+          return;
+        }
+        proceedInitPractice();
+      })
+      .catch(function () { proceedInitPractice(); });
+  }
+
+  function openPracticeClosed() {
+    var wrap = ui.questionWrap;
+    if (wrap) {
+      wrap.innerHTML = '<div class="empty-tip">📖 练习尚未开启<br><br>当前练习模式还未开启，请等待培训管理员开启后再来学习。<br><br><a class="btn btn-primary" href="index.html" style="text-decoration:none">返回首页</a></div>';
+    }
+  }
+
+  function proceedInitPractice() {
     if (!loadPractice()) state.questions = filteredQuestions();
     buildFilterBar();
     renderNav();
@@ -947,6 +968,22 @@
             openIndexTip('考试尚未开启', '本次考核尚未开启，请等待培训管理员开启后再参加。<br><br>如需练习，可先进入练习模式。');
           })
           .catch(function () { window.location.href = examCard.getAttribute('href'); });
+      });
+    }
+    var practiceCard = document.getElementById('practice-card');
+    if (practiceCard) {
+      practiceCard.addEventListener('click', function (e) {
+        e.preventDefault();
+        fetch('/api/exam/status')
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d.ok && d.data && d.data.practiceOpen) {
+              window.location.href = practiceCard.getAttribute('href');
+              return;
+            }
+            openIndexTip('练习尚未开启', '当前练习模式尚未开启，请等待培训管理员开启后再使用。<br><br>如需参加考核，可在考核开启后进入。');
+          })
+          .catch(function () { window.location.href = practiceCard.getAttribute('href'); });
       });
     }
   }

@@ -35,7 +35,7 @@ function requireAdmin(req, res, next) {
 
 // 考核开关状态（公开，学员端/入口页查询）
 router.get('/status', (req, res) => {
-  res.json({ ok: true, data: { open: db.getExamOpen(), rosterEnabled: db.getRosterEnabled() } });
+  res.json({ ok: true, data: { open: db.getExamOpen(), rosterEnabled: db.getRosterEnabled(), practiceOpen: db.getPracticeOpen() } });
 });
 
 // 管理员开启考试
@@ -55,6 +55,13 @@ router.post('/admin/roster', requireAdmin, (req, res) => {
   const enabled = !!(req.body && req.body.enabled);
   db.setRosterEnabled(enabled);
   res.json({ ok: true, data: { rosterEnabled: enabled } });
+});
+
+// 管理员切换练习开关
+router.post('/admin/practice', requireAdmin, (req, res) => {
+  const open = !!(req.body && req.body.open);
+  db.setPracticeOpen(open);
+  res.json({ ok: true, data: { practiceOpen: open } });
 });
 
 // 管理员登录

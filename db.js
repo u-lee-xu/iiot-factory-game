@@ -162,6 +162,7 @@ async function init() {
     password_changed_at TEXT,
     exam_open INTEGER NOT NULL DEFAULT 0,
     roster_enabled INTEGER NOT NULL DEFAULT 0,
+    practice_open INTEGER NOT NULL DEFAULT 1,
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
   )`);
   examDb.exec(`CREATE TABLE IF NOT EXISTS exam_students (
@@ -178,6 +179,8 @@ async function init() {
   if (!hasQuestionScoresCol) examDb.exec("ALTER TABLE exam_results ADD COLUMN question_scores TEXT DEFAULT '{}'");
   const hasAnswersCol = examQueryAll('PRAGMA table_info(exam_results)').some(c => c.name === 'answers');
   if (!hasAnswersCol) examDb.exec("ALTER TABLE exam_results ADD COLUMN answers TEXT DEFAULT '{}'");
+  const hasPracticeOpenCol = examQueryAll('PRAGMA table_info(exam_admin)').some(c => c.name === 'practice_open');
+  if (!hasPracticeOpenCol) examDb.exec('ALTER TABLE exam_admin ADD COLUMN practice_open INTEGER NOT NULL DEFAULT 1');
   saveExam();
   const examAdminCols = examDb.exec('PRAGMA table_info(exam_admin)');
   const hasExamOpenCol = examAdminCols.length && examAdminCols[0].values.some(c => c[1] === 'exam_open');
@@ -745,6 +748,16 @@ function setRosterEnabled(enabled) {
   saveExam();
 }
 
+function getPracticeOpen() {
+  const rows = examQueryAll('SELECT practice_open FROM exam_admin WHERE id = 1');
+  return rows.length && rows[0].practice_open === 1;
+}
+
+function setPracticeOpen(open) {
+  examExec(`UPDATE exam_admin SET practice_open = ? WHERE id = 1`, [open ? 1 : 0]);
+  saveExam();
+}
+
 module.exports = {
   init, save, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
@@ -765,5 +778,7 @@ module.exports = {
   // 星宇培训考核开关
   getExamOpen, setExamOpen,
   // 星宇培训考核名单开关
-  getRosterEnabled, setRosterEnabled
+  getRosterEnabled, setRosterEnabled,
+  // 星宇培训练习开关
+  getPracticeOpen, setPracticeOpen
 };

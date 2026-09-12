@@ -134,6 +134,11 @@
           <button class="btn btn-ok" id="btn-exam-open" style="display:none">▶ 开启考试</button>
           <button class="btn btn-danger" id="btn-exam-close" style="display:none">■ 关闭考试</button>
         </span>
+        <span class="exam-switch" id="practice-switch">
+          <span class="switch-state" id="practice-state">状态检测中…</span>
+          <button class="btn btn-ok" id="btn-practice-open" style="display:none">▶ 开启练习</button>
+          <button class="btn btn-danger" id="btn-practice-close" style="display:none">■ 关闭练习</button>
+        </span>
         <span style="flex:1"></span>
         <button class="btn btn-primary" id="btn-export">📥 导出成绩 CSV</button>
         <button class="btn btn-secondary" id="btn-pwd">🔑 修改密码</button>
@@ -251,7 +256,24 @@
           if (!d.ok) return;
           setExamStatusView(!!d.data.open);
           setRosterStatusView(!!d.data.rosterEnabled);
+          setPracticeStatusView(!!d.data.practiceOpen);
         }).catch(function () {});
+      }
+
+      function setPracticeStatusView(open) {
+        var state = $('practice-state');
+        state.textContent = open ? '● 练习已开启（学员可练习）' : '○ 练习已关闭（学员无法练习）';
+        state.className = 'switch-state ' + (open ? 'on' : 'off');
+        $('btn-practice-open').style.display = open ? 'none' : 'inline-flex';
+        $('btn-practice-close').style.display = open ? 'inline-flex' : 'none';
+      }
+
+      function togglePractice(open) {
+        api('/admin/practice', { method: 'POST', body: { open: open } }).then(function (d) {
+          if (!d.ok) { alert(d.error || '操作失败'); return; }
+          setPracticeStatusView(!!d.data.practiceOpen);
+          alert(open ? '练习已开启，学员可以进入练习模式' : '练习已关闭，学员暂时无法进入练习');
+        });
       }
 
       function setRosterStatusView(enabled) {
@@ -553,6 +575,8 @@
         $('btn-exam-close').addEventListener('click', function () { toggleExam(false); });
         $('btn-roster-on').addEventListener('click', function () { toggleRoster(true); });
         $('btn-roster-off').addEventListener('click', function () { toggleRoster(false); });
+        $('btn-practice-open').addEventListener('click', function () { togglePractice(true); });
+        $('btn-practice-close').addEventListener('click', function () { togglePractice(false); });
         $('btn-logout').addEventListener('click', function () { logout(); });
         $('btn-pwd').addEventListener('click', function () {
           $('pwd-form').classList.toggle('show');
