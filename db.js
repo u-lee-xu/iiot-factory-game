@@ -81,6 +81,7 @@ function save() {
   const tmp = DB_PATH + '.tmp';
   fs.writeFileSync(tmp, Buffer.from(db.export()));
   fs.renameSync(tmp, DB_PATH);   // 原子替换，避免中途被杀损坏库
+  try { fs.chmodSync(DB_PATH, 0o600); } catch (e) {}
 }
 
 function saveExam() {
@@ -88,6 +89,7 @@ function saveExam() {
   const tmp = EXAM_DB_PATH + '.tmp';
   fs.writeFileSync(tmp, Buffer.from(examDb.export()));
   fs.renameSync(tmp, EXAM_DB_PATH);
+  try { fs.chmodSync(EXAM_DB_PATH, 0o600); } catch (e) {}
 }
 
 function exec(sql, params) {
