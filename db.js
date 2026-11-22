@@ -197,6 +197,19 @@ async function init() {
     stars_data TEXT DEFAULT '{}',
     created_at TEXT DEFAULT (datetime('now'))
   )`);
+  // 教材网页沙盒进度：按学生 + 沙盒 id 存，和游戏进度分开
+  db.exec(`CREATE TABLE IF NOT EXISTS lab_progress (
+    student TEXT NOT NULL,
+    lab TEXT NOT NULL DEFAULT 'all',
+    done_json TEXT DEFAULT '{}',
+    done_at_json TEXT DEFAULT '{}',
+    done_count INTEGER DEFAULT 0,
+    total INTEGER DEFAULT 0,
+    started_at TEXT,
+    updated_at TEXT,
+    meta_json TEXT DEFAULT '{}',
+    PRIMARY KEY (student, lab)
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS teacher (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     password TEXT NOT NULL DEFAULT '',
@@ -289,6 +302,7 @@ async function createStudent(name) {
 function deleteStudent(name) {
   if (!findStudent(name)) return false;
   exec('DELETE FROM students WHERE name = ?', [name]);
+  exec('DELETE FROM lab_progress WHERE student = ?', [name]);
   save();
   return true;
 }
@@ -758,6 +772,70 @@ function setPracticeOpen(open) {
   saveExam();
 }
 
+
+// ===== 教材网页沙盒进度 =====
+function getLabProgress(student, lab) {
+  const row = queryOne('SELECT * FROM lab_progress WHERE student = ? AND lab = ?', [student, lab || 'all']);
+  if (!row) return null;
+  const parse = (v, fallback) => {
+    try { return JSON.parse(v || ''); } catch (e) { return fallback; }
+  };
+  return {
+    student: row.student,
+    lab: row.lab,
+    done: parse(row.done_json, {}),
+    doneAt: parse(row.done_at_json, {}),
+    doneCount: row.done_count || 0,
+    total: row.total || 0,
+    startedAt: row.started_at || null,
+    updatedAt: row.updated_at || null,
+    meta: parse(row.meta_json, {})
+  };
+}
+
+function saveLabProgress(student, lab, data) {
+  const done = JSON.stringify(data.done || {});
+  const doneAt = JSON.stringify(data.doneAt || {});
+  const meta = JSON.stringify(data.meta || {});
+  const doneCount = Object.keys(data.done || {}).length;
+  const total = parseInt(data.total, 10) || 0;
+  const startedAt = data.startedAt ? String(data.startedAt) : null;
+  const existing = queryOne('SELECT student FROM lab_progress WHERE student = ? AND lab = ?', [student, lab]);
+  if (existing) {
+    exec(`UPDATE lab_progress SET done_json = ?, done_at_json = ?, done_count = ?, total = ?,
+          started_at = ?, updated_at = datetime('now','localtime'), meta_json = ?
+          WHERE student = ? AND lab = ?`,
+      [done, doneAt, doneCount, total, startedAt, meta, student, lab]);
+  } else {
+    exec(`INSERT INTO lab_progress (student, lab, done_json, done_at_json, done_count, total, started_at, updated_at, meta_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'), ?)`,
+      [student, lab, done, doneAt, doneCount, total, startedAt, meta]);
+  }
+  save();
+  return getLabProgress(student, lab);
+}
+
+function deleteLabProgress(student, lab) {
+  exec('DELETE FROM lab_progress WHERE student = ? AND lab = ?', [student, lab || 'all']);
+  save();
+}
+
+function listLabProgress(lab) {
+  lab = lab || 'all';
+  return queryAll(`SELECT s.name, p.done_count, p.total, p.started_at, p.updated_at, p.done_json
+                   FROM students s
+                   LEFT JOIN lab_progress p ON p.student = s.name AND p.lab = ?
+                   ORDER BY s.name`, [lab]).map(function (r) {
+    return {
+      name: r.name,
+      doneCount: r.done_count || 0,
+      total: r.total || 0,
+      startedAt: r.started_at || null,
+      updatedAt: r.updated_at || null
+    };
+  });
+}
+
 module.exports = {
   init, save, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
@@ -780,5 +858,7 @@ module.exports = {
   // 星宇培训考核名单开关
   getRosterEnabled, setRosterEnabled,
   // 星宇培训练习开关
-  getPracticeOpen, setPracticeOpen
+  getPracticeOpen, setPracticeOpen,
+  // 教材网页沙盒进度
+  getLabProgress, saveLabProgress, listLabProgress, deleteLabProgress
 };

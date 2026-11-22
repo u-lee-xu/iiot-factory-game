@@ -146,6 +146,19 @@ tbody tr:last-child td { border-bottom: none; }
     <div class="loading" id="loadingIndicator">加载中...</div>
   </section>
 
+  <!-- 教材沙盒成绩 -->
+  <section class="controls" style="margin-top:28px">
+    <h2>
+      📚 沙盒成绩
+      <button class="btn" onclick="exportLabCsv()">📥 导出沙盒成绩 CSV</button>
+      <button class="btn secondary" onclick="loadLabProgress()">🔄 刷新</button>
+    </h2>
+    <div style="font-size:16px;color:#606070">教材网页沙盒 /textbook/labs/all 的完成情况，学生登录沙盒后自动同步。</div>
+  </section>
+  <section class="table-wrap" id="labTable">
+    <div class="loading">加载中...</div>
+  </section>
+
   <!-- Bug 反馈 -->
   <section class="controls" style="margin-top:28px">
     <h2>🐛 Bug 反馈 · 抓虫有奖</h2>
@@ -367,6 +380,58 @@ async function submitImport(){
   loadStudents();
 }
 
+// ===== 教材沙盒成绩 =====
+function labDuration(r) {
+  if (!r.startedAt || !r.updatedAt) return '—';
+  const a = new Date(String(r.startedAt).replace(' ', 'T')).getTime();
+  const b = new Date(String(r.updatedAt).replace(' ', 'T')).getTime();
+  if (!a || !b || b < a) return '—';
+  const m = Math.round((b - a) / 60000);
+  return m >= 60 ? Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分' : m + ' 分钟';
+}
+
+async function loadLabProgress() {
+  const box = $('labTable');
+  if (!box) return;
+  const data = await api('/lab/progress/all?lab=all');
+  if (!data) return;
+  const list = data.data || [];
+  if (!list.length) {
+    box.innerHTML = '<div class="empty">暂无学生。先在“学生管理”里添加学生。</div>';
+    return;
+  }
+  let html = '<table><thead><tr><th>姓名</th><th>完成</th><th>完成度</th><th>用时</th><th>最近更新</th></tr></thead><tbody>';
+  list.forEach((r) => {
+    const pct = r.total ? Math.round(r.doneCount / r.total * 100) : 0;
+    const barCls = pct >= 80 ? 'high' : pct >= 40 ? 'mid' : '';
+    html += '<tr>' +
+      '<td>' + esc(r.name) + '</td>' +
+      '<td style="color:#00e676">' + (r.doneCount || 0) + ' / ' + (r.total || 0) + '</td>' +
+      '<td><div class="progress-mini"><div class="bar ' + barCls + '" style="width:' + pct + '%"></div></div>' + pct + '%</td>' +
+      '<td>' + esc(labDuration(r)) + '</td>' +
+      '<td style="color:#606070">' + esc(r.updatedAt || '未开始') + '</td>' +
+      '</tr>';
+  });
+  html += '</tbody></table>';
+  box.innerHTML = html;
+}
+
+async function exportLabCsv() {
+  const res = await fetch(API + '/lab/progress.csv?lab=all', {
+    headers: { 'Authorization': 'Bearer ' + getToken() }
+  });
+  if (!res.ok) { showToast('导出失败，请重新登录', 'error'); return; }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'lab-progress-' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 // ===== 导出 =====
 function exportProgress() {
   window.open(API + '/teacher/export/progress', '_blank');
@@ -411,6 +476,7 @@ function logout(){ sessionStorage.clear(); window.location.href='index.html'; }
   const role=sessionStorage.getItem('role');
   if(!token || role!=='teacher'){ window.location.href='index.html'; return; }
   await loadStudents();
+  loadLabProgress();
   loadBugReports();
 })();
 </script>

@@ -33,7 +33,7 @@ app.use(helmet({
 // VitePress/Vue 运行时需要 unsafe-eval，此处仅对教材站放宽，游戏站保持原安全策略
 app.use('/textbook', (req, res, next) => {
   res.setHeader('Content-Security-Policy',
-    "default-src 'self';base-uri 'self';font-src 'self' data:;form-action 'self';frame-ancestors 'self';img-src 'self' data: blob:;object-src 'none';script-src 'self' 'unsafe-inline' 'unsafe-eval';script-src-attr 'unsafe-inline';style-src 'self' 'unsafe-inline';connect-src 'self'");
+    "default-src 'self';base-uri 'self';font-src 'self' data:;form-action 'self';frame-ancestors 'self';frame-src 'self' https://player.bilibili.com;img-src 'self' data: blob: https://*.bilibili.com https://*.hdslb.com;object-src 'none';script-src 'self' 'unsafe-inline' 'unsafe-eval';script-src-attr 'unsafe-inline';style-src 'self' 'unsafe-inline' https://*.bilibili.com;connect-src 'self'");
   next();
 });
 
@@ -60,6 +60,14 @@ const loginLimiter = rateLimit({
 });
 app.use('/api/login', loginLimiter);
 
+// 生产环境不暴露 source map（开发时设 NODE_ENV=development 可保留调试）
+app.use((req, res, next) => {
+  if (process.env.NODE_ENV !== 'development' && /\.map$/i.test(req.path)) {
+    return res.status(404).type('text/plain').send('Not Found');
+  }
+  next();
+});
+
 // 静态文件服务（禁用缓存，开发期刷新即生效）
 app.use(express.static(path.join(__dirname, 'public'), {
   etag: false,
@@ -77,6 +85,7 @@ app.use('/api/student', require('./routes/student'));
 app.use('/api/teacher', require('./routes/teacher'));
 app.use('/api/game', require('./routes/game').router);
 app.use('/api/exam', require('./routes/exam'));
+app.use('/api/lab', require('./routes/lab'));   // 教材网页沙盒：只读真网络端点（白名单）
 
 // 全局错误处理
 app.use((err, req, res, next) => {
