@@ -203,17 +203,23 @@ router.put('/progress', requireAuth, (req, res) => {
   }
   const body = req.body || {};
   const lab = normalizeLab(body.lab);
+  // 键只允许步骤 id 形态，挡掉 __proto__ / constructor 之类异常键
+  const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
   const done = body.done && typeof body.done === 'object' && !Array.isArray(body.done) ? body.done : {};
-  const keys = Object.keys(done).slice(0, 300);
+  const keys = Object.keys(done).slice(0, 300).filter((k) => KEY_RE.test(k));
   const cleanDone = {};
   keys.forEach((k) => { if (done[k]) cleanDone[k] = 1; });
   const doneAt = body.doneAt && typeof body.doneAt === 'object' && !Array.isArray(body.doneAt) ? body.doneAt : {};
   const cleanDoneAt = {};
-  Object.keys(doneAt).slice(0, 300).forEach((k) => {
+  Object.keys(doneAt).slice(0, 300).filter((k) => KEY_RE.test(k)).forEach((k) => {
     const v = Number(doneAt[k]);
     if (v > 0) cleanDoneAt[k] = v;
   });
   const total = Math.max(0, Math.min(999, parseInt(body.total, 10) || 0));
+  if (total && Object.keys(cleanDone).length > total) {
+    // done 比 total 还多：说明配置或数据不对，按 total 截断，避免教师页出现 40/31
+    Object.keys(cleanDone).slice(total).forEach((k) => { delete cleanDone[k]; });
+  }
   const startedAt = body.startedAt ? String(body.startedAt).slice(0, 40) : null;
   const meta = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
   const saved = db.saveLabProgress(req.session.name, lab, {
@@ -230,7 +236,12 @@ router.get('/progress/all', requireAuth, requireTeacher, (req, res) => {
 router.get('/progress.csv', requireAuth, requireTeacher, (req, res) => {
   const lab = normalizeLab(req.query.lab);
   const rows = db.listLabProgress(lab);
-  const csvEsc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  const csvEsc = (v) => {
+    let s = String(v == null ? '' : v);
+    // 防 Excel 公式注入：= + - @ 开头加前导单引号
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
   const lines = [['姓名', '完成数', '总数', '完成率', '开始时间', '最近更新'].map(csvEsc).join(',')];
   rows.forEach((r) => {
     const pct = r.total ? Math.round(r.doneCount / r.total * 100) + '%' : '0%';
