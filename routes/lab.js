@@ -40,7 +40,7 @@ const progressLimiter = rateLimit({
   message: { ok: false, error: '进度同步过于频繁，请稍后再试' }
 });
 router.use((req, res, next) => {
-  if (req.path.indexOf('/progress') === 0) return next();   // 进度接口鉴权后再限流
+  if (req.path === '/progress' || req.path.indexOf('/progress/') === 0) return next();   // 进度接口鉴权后再限流
   return labLimiter(req, res, next);
 });
 

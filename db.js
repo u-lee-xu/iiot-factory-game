@@ -438,7 +438,8 @@ async function setTeacherPassword(password) {
 
 async function createSession(role, name) {
   const token = crypto.randomBytes(32).toString('hex');
-  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  // 存 SQLite datetime 格式，避免 ISO 的 T 与空格比较导致会话多活约 24h
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
   exec('INSERT INTO sessions (token, role, name, expires_at, created_at, last_activity_at) VALUES (?, ?, ?, ?, datetime(\'now\'), datetime(\'now\'))',
     [token, role, name, expiresAt]);
   save();
