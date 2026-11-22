@@ -48,18 +48,21 @@ router.use((req, res, next) => {
 const LABS_DIR = path.join(__dirname, '..', 'public', 'textbook', 'labs');
 const labCache = new Map();
 function getLabConfig(lab) {
-  if (labCache.has(lab)) return labCache.get(lab);
-  if (!/^[a-z0-9_-]{1,32}$/.test(lab)) { labCache.set(lab, null); return null; }
+  if (!/^[a-z0-9_-]{1,32}$/.test(lab)) return null;
   const file = path.join(LABS_DIR, lab + '.json');
-  if (!file.startsWith(LABS_DIR + path.sep)) { labCache.set(lab, null); return null; }
+  if (!file.startsWith(LABS_DIR + path.sep)) return null;
   try {
+    // 按 mtime+size 失效：教师改完 json 不重启也能生效
+    const st = fs.statSync(file);
+    const stamp = st.mtimeMs + ':' + st.size;
+    const hit = labCache.get(lab);
+    if (hit && hit.stamp === stamp) return hit.val;
     const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
     const steps = Array.isArray(cfg.steps) ? cfg.steps : [];
     const val = { ids: new Set(steps.map((s) => String(s.id))), total: steps.length };
-    labCache.set(lab, val);
+    labCache.set(lab, { stamp, val });
     return val;
   } catch (e) {
-    labCache.set(lab, null);
     return null;
   }
 }
@@ -260,7 +263,8 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
     return res.status(400).json({ ok: false, error: '附加信息过大' });
   }
   const saved = db.saveLabProgress(req.session.name, lab, {
-    done: cleanDone, doneAt: cleanDoneAt, total, startedAt, meta
+    done: cleanDone, doneAt: cleanDoneAt, total, startedAt, meta,
+    reset: !!body.reset, resetAt: Number(body.resetAt) || 0
   }, { ip: req.ip, ua: req.get('User-Agent') || '' });
   res.json({ ok: true, data: saved });
 });
@@ -268,15 +272,18 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
 router.get('/progress/all', requireAuth, requireTeacher, progressLimiter, (req, res) => {
   res.set('Cache-Control', 'no-store');
   const lab = normalizeLab(req.query.lab);
-  if (!lab || !getLabConfig(lab)) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
-  res.json({ ok: true, data: db.listLabProgress(lab) });
+  const cfg = lab ? getLabConfig(lab) : null;
+  if (!cfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  const rows = db.listLabProgress(lab).map((r) => Object.assign({}, r, { total: r.total || cfg.total }));
+  res.json({ ok: true, data: rows });
 });
 
 router.get('/progress.csv', requireAuth, requireTeacher, progressLimiter, (req, res) => {
   res.set('Cache-Control', 'no-store');
   const lab = normalizeLab(req.query.lab);
   if (!lab || !getLabConfig(lab)) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
-  const rows = db.listLabProgress(lab);
+  const cfg = getLabConfig(lab);
+  const rows = db.listLabProgress(lab).map((r) => Object.assign({}, r, { total: r.total || cfg.total }));
   const csvEsc = (v) => {
     let s = String(v == null ? '' : v);
     // 防 Excel 公式注入：= + - @ 开头加前导单引号

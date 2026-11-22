@@ -811,22 +811,57 @@ function getLabProgress(student, lab) {
 }
 
 function saveLabProgress(student, lab, data, audit) {
-  const done = JSON.stringify(data.done || {});
-  const doneAt = JSON.stringify(data.doneAt || {});
-  const meta = JSON.stringify(data.meta || {});
-  const doneCount = Object.keys(data.done || {}).length;
+  const prev = getLabProgress(student, lab);
+  const prevDone = prev ? prev.done : {};
+  const prevAt = prev ? prev.doneAt : {};
+  const prevMeta = prev ? prev.meta : {};
+  let resetAt = Number(prevMeta.resetAt) || 0;
+  if (data.reset) resetAt = Number(data.resetAt) || Date.now();
+
+  // 服务端做并集：多标签/旧页面用较少步骤覆盖时不会把成绩改小
+  const done = {};
+  const doneAt = {};
+  if (!data.reset) {
+    Object.keys(prevDone).forEach((k) => { done[k] = 1; if (prevAt[k]) doneAt[k] = prevAt[k]; });
+  }
+  Object.keys(data.done || {}).forEach((k) => { done[k] = 1; });
+  Object.keys(data.doneAt || {}).forEach((k) => {
+    const v = Number(data.doneAt[k]);
+    if (v > 0) doneAt[k] = doneAt[k] ? Math.min(doneAt[k], v) : v;
+  });
+  // 重置之后再来旧页面的数据：doneAt 早于 resetAt 的一律丢掉
+  if (resetAt) {
+    Object.keys(done).forEach((k) => {
+      const at = Number(doneAt[k]) || 0;
+      if (!at || at <= resetAt) delete done[k];
+    });
+  }
+  Object.keys(doneAt).forEach((k) => { if (!done[k]) delete doneAt[k]; });
+
+  const started = [];
+  if (prev && Number(prev.startedAt) > 0) started.push(Number(prev.startedAt));
+  if (Number(data.startedAt) > 0) started.push(Number(data.startedAt));
+  const startedAt = started.length ? String(Math.min.apply(null, started)) : null;
+
+  const meta = data.reset
+    ? Object.assign({}, data.meta || {}, { resetAt })
+    : Object.assign({}, prevMeta, data.meta || {});
+  const doneJson = JSON.stringify(done);
+  const doneAtJson = JSON.stringify(doneAt);
+  const metaJson = JSON.stringify(meta);
+  const doneCount = Object.keys(done).length;
   const total = parseInt(data.total, 10) || 0;
-  const startedAt = data.startedAt ? String(data.startedAt) : null;
+
   const existing = queryOne('SELECT student FROM lab_progress WHERE student = ? AND lab = ?', [student, lab]);
   if (existing) {
     exec(`UPDATE lab_progress SET done_json = ?, done_at_json = ?, done_count = ?, total = ?,
           started_at = ?, updated_at = datetime('now','localtime'), meta_json = ?
           WHERE student = ? AND lab = ?`,
-      [done, doneAt, doneCount, total, startedAt, meta, student, lab]);
+      [doneJson, doneAtJson, doneCount, total, startedAt, metaJson, student, lab]);
   } else {
     exec(`INSERT INTO lab_progress (student, lab, done_json, done_at_json, done_count, total, started_at, updated_at, meta_json)
           VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'), ?)`,
-      [student, lab, done, doneAt, doneCount, total, startedAt, meta]);
+      [student, lab, doneJson, doneAtJson, doneCount, total, startedAt, metaJson]);
   }
   if (audit) {
     exec(`INSERT INTO lab_progress_log (student, lab, done_count, total, ip, ua)
