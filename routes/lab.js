@@ -30,17 +30,39 @@ const labLimiter = rateLimit({
   legacyHeaders: false,
   message: { ok: false, error: '沙盒网络请求过于频繁，请稍后再试' }
 });
+// 进度接口按学生计（鉴权后 keyGenerator 能拿到 session.name），避免机房 NAT 共用一个 IP 桶
 const progressLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 120,
+  max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req) => (req.session && req.session.name) || req.ip,
   message: { ok: false, error: '进度同步过于频繁，请稍后再试' }
 });
 router.use((req, res, next) => {
-  if (req.path.indexOf('/progress') === 0) return progressLimiter(req, res, next);
+  if (req.path.indexOf('/progress') === 0) return next();   // 进度接口鉴权后再限流
   return labLimiter(req, res, next);
 });
+
+// ── 沙盒步骤白名单：分母和步骤 id 以服务端配置为准，不信客户端传的 total ──
+const LABS_DIR = path.join(__dirname, '..', 'public', 'textbook', 'labs');
+const labCache = new Map();
+function getLabConfig(lab) {
+  if (labCache.has(lab)) return labCache.get(lab);
+  if (!/^[a-z0-9_-]{1,32}$/.test(lab)) { labCache.set(lab, null); return null; }
+  const file = path.join(LABS_DIR, lab + '.json');
+  if (!file.startsWith(LABS_DIR + path.sep)) { labCache.set(lab, null); return null; }
+  try {
+    const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const steps = Array.isArray(cfg.steps) ? cfg.steps : [];
+    const val = { ids: new Set(steps.map((s) => String(s.id))), total: steps.length };
+    labCache.set(lab, val);
+    return val;
+  } catch (e) {
+    labCache.set(lab, null);
+    return null;
+  }
+}
 
 // ── 真网络目标白名单（只有这些键可用，不接受任意 URL）──
 // 注意：实测 www.baidu.com 在校园网/部分运营商链路上 TLS 握手失败，
@@ -186,55 +208,74 @@ router.get('/asset', (req, res) => {
 // ── 4) 教材沙盒进度留存（复用闯关游戏账号）──
 function normalizeLab(v) {
   const lab = String(v || 'all').trim();
-  return /^[a-z0-9_-]{1,32}$/.test(lab) ? lab : 'all';
+  return /^[a-z0-9_-]{1,32}$/.test(lab) ? lab : null;
 }
 
-router.get('/progress', requireAuth, (req, res) => {
+router.get('/progress', requireAuth, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
   if (req.session.role !== 'student') {
     return res.status(403).json({ ok: false, error: '仅学生可读取自己的沙盒进度' });
   }
   const lab = normalizeLab(req.query.lab);
+  if (!lab || !getLabConfig(lab)) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
   res.json({ ok: true, data: db.getLabProgress(req.session.name, lab) });
 });
 
-router.put('/progress', requireAuth, (req, res) => {
+router.put('/progress', requireAuth, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
   if (req.session.role !== 'student') {
     return res.status(403).json({ ok: false, error: '仅学生可保存沙盒进度' });
   }
   const body = req.body || {};
   const lab = normalizeLab(body.lab);
-  // 键只允许步骤 id 形态，挡掉 __proto__ / constructor 之类异常键
-  const KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
+  const labCfg = lab ? getLabConfig(lab) : null;
+  if (!labCfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+
+  // 只认服务端配置里的步骤 id；分母也用服务端步数，不信客户端 total
   const done = body.done && typeof body.done === 'object' && !Array.isArray(body.done) ? body.done : {};
-  const keys = Object.keys(done).slice(0, 300).filter((k) => KEY_RE.test(k));
   const cleanDone = {};
-  keys.forEach((k) => { if (done[k]) cleanDone[k] = 1; });
+  Object.keys(done).forEach((k) => { if (labCfg.ids.has(k) && done[k]) cleanDone[k] = 1; });
   const doneAt = body.doneAt && typeof body.doneAt === 'object' && !Array.isArray(body.doneAt) ? body.doneAt : {};
   const cleanDoneAt = {};
-  Object.keys(doneAt).slice(0, 300).filter((k) => KEY_RE.test(k)).forEach((k) => {
+  Object.keys(doneAt).forEach((k) => {
+    if (!labCfg.ids.has(k)) return;
     const v = Number(doneAt[k]);
     if (v > 0) cleanDoneAt[k] = v;
   });
-  const total = Math.max(0, Math.min(999, parseInt(body.total, 10) || 0));
-  if (total && Object.keys(cleanDone).length > total) {
-    // done 比 total 还多：说明配置或数据不对，按 total 截断，避免教师页出现 40/31
-    Object.keys(cleanDone).slice(total).forEach((k) => { delete cleanDone[k]; });
+  const total = labCfg.total;
+  const startedNum = Number(body.startedAt);
+  const startedAt = startedNum > 0 ? String(Math.floor(startedNum)) : null;
+  // meta 只留白名单键，且限制序列化长度，避免被当成任意存储
+  const rawMeta = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
+  const meta = {};
+  if (rawMeta.hints && typeof rawMeta.hints === 'object' && !Array.isArray(rawMeta.hints)) {
+    meta.hints = {};
+    Object.keys(rawMeta.hints).slice(0, 100).forEach((k) => {
+      if (labCfg.ids.has(k) && rawMeta.hints[k]) meta.hints[k] = 1;
+    });
   }
-  const startedAt = body.startedAt ? String(body.startedAt).slice(0, 40) : null;
-  const meta = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
+  const elapsed = Number(rawMeta.elapsedMs);
+  if (elapsed > 0) meta.elapsedMs = Math.min(elapsed, 365 * 24 * 3600 * 1000);
+  if (JSON.stringify(meta).length > 2000) {
+    return res.status(400).json({ ok: false, error: '附加信息过大' });
+  }
   const saved = db.saveLabProgress(req.session.name, lab, {
     done: cleanDone, doneAt: cleanDoneAt, total, startedAt, meta
-  });
+  }, { ip: req.ip, ua: req.get('User-Agent') || '' });
   res.json({ ok: true, data: saved });
 });
 
-router.get('/progress/all', requireAuth, requireTeacher, (req, res) => {
+router.get('/progress/all', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const lab = normalizeLab(req.query.lab);
+  if (!lab || !getLabConfig(lab)) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
   res.json({ ok: true, data: db.listLabProgress(lab) });
 });
 
-router.get('/progress.csv', requireAuth, requireTeacher, (req, res) => {
+router.get('/progress.csv', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const lab = normalizeLab(req.query.lab);
+  if (!lab || !getLabConfig(lab)) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
   const rows = db.listLabProgress(lab);
   const csvEsc = (v) => {
     let s = String(v == null ? '' : v);

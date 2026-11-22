@@ -210,6 +210,16 @@ async function init() {
     meta_json TEXT DEFAULT '{}',
     PRIMARY KEY (student, lab)
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS lab_progress_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student TEXT NOT NULL,
+    lab TEXT,
+    done_count INTEGER,
+    total INTEGER,
+    ip TEXT,
+    ua TEXT,
+    created_at TEXT DEFAULT (datetime('now','localtime'))
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS teacher (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     password TEXT NOT NULL DEFAULT '',
@@ -302,7 +312,9 @@ async function createStudent(name) {
 function deleteStudent(name) {
   if (!findStudent(name)) return false;
   exec('DELETE FROM students WHERE name = ?', [name]);
+  exec("DELETE FROM sessions WHERE role = 'student' AND name = ?", [name]);
   exec('DELETE FROM lab_progress WHERE student = ?', [name]);
+  exec('DELETE FROM lab_progress_log WHERE student = ?', [name]);
   save();
   return true;
 }
@@ -397,6 +409,8 @@ async function updateStudentPassword(name, password) {
 
 function resetStudent(name) {
   exec("UPDATE students SET check_data = '{}', stars_data = '{}', achievements = '{}', level_finish_times = '{}', teacher_awards = '{}' WHERE name = ?", [name]);
+  exec('DELETE FROM lab_progress WHERE student = ?', [name]);
+  exec('DELETE FROM lab_progress_log WHERE student = ?', [name]);
   save();
   return true;
 }
@@ -793,7 +807,7 @@ function getLabProgress(student, lab) {
   };
 }
 
-function saveLabProgress(student, lab, data) {
+function saveLabProgress(student, lab, data, audit) {
   const done = JSON.stringify(data.done || {});
   const doneAt = JSON.stringify(data.doneAt || {});
   const meta = JSON.stringify(data.meta || {});
@@ -810,6 +824,11 @@ function saveLabProgress(student, lab, data) {
     exec(`INSERT INTO lab_progress (student, lab, done_json, done_at_json, done_count, total, started_at, updated_at, meta_json)
           VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now','localtime'), ?)`,
       [student, lab, done, doneAt, doneCount, total, startedAt, meta]);
+  }
+  if (audit) {
+    exec(`INSERT INTO lab_progress_log (student, lab, done_count, total, ip, ua)
+          VALUES (?, ?, ?, ?, ?, ?)`,
+      [student, lab, doneCount, total, String(audit.ip || '').slice(0, 64), String(audit.ua || '').slice(0, 200)]);
   }
   save();
   return getLabProgress(student, lab);

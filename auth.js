@@ -16,6 +16,9 @@ function requireAuth(req, res, next) {
 }
 
 function requireTeacher(req, res, next) {
+  if (!req.session) {
+    return res.status(401).json({ ok: false, error: '未登录' });
+  }
   if (req.session.role !== 'teacher') {
     return res.status(403).json({ ok: false, error: '仅教师可执行此操作' });
   }
