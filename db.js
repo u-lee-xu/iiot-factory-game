@@ -41,7 +41,16 @@ function isHashed(pw) {
 }
 
 // 判断是否为默认密码
+const _defaultPwCache = new Map();
 async function isDefaultPassword(pw) {
+  if (!pw) return true;
+  if (_defaultPwCache.has(pw)) return _defaultPwCache.get(pw);
+  const _res = await _isDefaultPasswordUncached(pw);
+  if (_defaultPwCache.size > 500) _defaultPwCache.clear();
+  _defaultPwCache.set(pw, _res);
+  return _res;
+}
+async function _isDefaultPasswordUncached(pw) {
   if (!pw) return true;
   try {
     return await bcrypt.compare(DEFAULT_PASSWORD, pw);
@@ -810,6 +819,29 @@ function getLabProgress(student, lab) {
   };
 }
 
+// 重置单个综合任务：只清这一题的完成标记、分数、提示档位和用时
+function resetLabAssessment(student, lab, stepId) {
+  const prev = getLabProgress(student, lab);
+  if (!prev) return null;
+  const done = Object.assign({}, prev.done);
+  const doneAt = Object.assign({}, prev.doneAt);
+  delete done[stepId];
+  delete doneAt[stepId];
+  const meta = JSON.parse(JSON.stringify(prev.meta || {}));
+  ['scores', 'hintsUsed', 'assessMs', 'assessItems'].forEach((k) => {
+    if (meta[k] && typeof meta[k] === 'object') delete meta[k][stepId];
+  });
+  // 记一个墓碑：重置后旧页面晚到的提交不能把分数/分项写回来；累计失败统计保留
+  if (!meta.assessResetAt || typeof meta.assessResetAt !== 'object') meta.assessResetAt = {};
+  meta.assessResetAt[stepId] = Date.now();
+  exec(`UPDATE lab_progress SET done_json = ?, done_at_json = ?, done_count = ?,
+        updated_at = datetime('now','localtime'), meta_json = ?
+        WHERE student = ? AND lab = ?`,
+    [JSON.stringify(done), JSON.stringify(doneAt), Object.keys(done).length, JSON.stringify(meta), student, lab]);
+  save();
+  return getLabProgress(student, lab);
+}
+
 function saveLabProgress(student, lab, data, audit) {
   const prev = getLabProgress(student, lab);
   const prevDone = prev ? prev.done : {};
@@ -836,6 +868,12 @@ function saveLabProgress(student, lab, data, audit) {
       if (!at || at <= resetAt) delete done[k];
     });
   }
+  // 单题重置墓碑：比墓碑旧的完成标记也不能恢复
+  const assessResetAt = data.reset ? {} : Object.assign({}, prevMeta.assessResetAt || {});
+  Object.keys(done).forEach((k) => {
+    const tomb = Number(assessResetAt[k]) || 0;
+    if (tomb && (Number(doneAt[k]) || 0) <= tomb) delete done[k];
+  });
   Object.keys(doneAt).forEach((k) => { if (!done[k]) delete doneAt[k]; });
 
   const started = [];
@@ -843,9 +881,75 @@ function saveLabProgress(student, lab, data, audit) {
   if (Number(data.startedAt) > 0) started.push(Number(data.startedAt));
   const startedAt = started.length ? String(Math.min.apply(null, started)) : null;
 
+  // 综合任务的分数、提示档位、用时按"取最高"合并：低分重提不会把成绩改小
+  const inMeta = data.meta || {};
   const meta = data.reset
-    ? Object.assign({}, data.meta || {}, { resetAt })
-    : Object.assign({}, prevMeta, data.meta || {});
+    ? Object.assign({}, inMeta, { resetAt })
+    : Object.assign({}, prevMeta, inMeta);
+  // 全局重置：历史评估数据整体作废，只留这次带上来的
+  if (data.reset) {
+    delete meta.scores; delete meta.hintsUsed; delete meta.assessMs;
+    delete meta.assessItems; delete meta.assessTotals; delete meta.assessTotalsAt; delete meta.assessResetAt;
+  }
+  const submitAt = (id) => {
+    const rec = inMeta.assessItems && inMeta.assessItems[id];
+    const touch = Number((inMeta.assessTouch || {})[id]) || 0;
+    return Math.max(touch, Number(rec && rec.at) || 0, Number((data.doneAt || {})[id]) || 0);
+  };
+  ['scores', 'hintsUsed', 'assessMs'].forEach((k) => {
+    if (!inMeta[k] || typeof inMeta[k] !== 'object') return;
+    const base = data.reset ? {} : Object.assign({}, prevMeta[k] || {});
+    Object.keys(inMeta[k]).forEach((id) => {
+      const floor = Math.max(Number(assessResetAt[id]) || 0, resetAt);
+      const at = submitAt(id);
+      if (floor && (!at || at <= floor)) return;    // 重置前的旧提交不恢复
+      base[id] = Math.max(Number(base[id]) || 0, Number(inMeta[k][id]) || 0);
+    });
+    meta[k] = base;
+  });
+  // 综合任务分项：跟随最高分那一次，另累计每个评分点的失败次数供教师端看卡点
+  const itemsBase = data.reset ? {} : Object.assign({}, prevMeta.assessItems || {});
+  const totalsBase = data.reset ? {} : JSON.parse(JSON.stringify(prevMeta.assessTotals || {}));
+  const totalsAt = data.reset ? {} : Object.assign({}, prevMeta.assessTotalsAt || {});
+  if (inMeta.assessItems && typeof inMeta.assessItems === 'object' && !Array.isArray(inMeta.assessItems)) {
+    Object.keys(inMeta.assessItems).forEach((id) => {
+      const nv = inMeta.assessItems[id];
+      if (!nv || !Array.isArray(nv.items) || !nv.items.length) return;
+      const at = Number(nv.at) || 0;
+      const floor = Math.max(Number(assessResetAt[id]) || 0, resetAt);
+      if (floor && (!at || at <= floor)) return;    // 重置前的旧提交不恢复
+      const old = itemsBase[id];
+      const newScore = Number(nv.score) || 0;
+      const oldScore = Number(old && old.score) || 0;
+      // 累计失败统计按"每一次新提交"算，不要求这次比上次分高
+      if (at > (Number(totalsAt[id]) || 0)) {
+        const tmap = totalsBase[id] || {};
+        nv.items.forEach((it) => {
+          const one = tmap[it.id] || { a: 0, f: 0 };
+          one.a += 1;
+          if (!it.ok) one.f += 1;
+          tmap[it.id] = one;
+        });
+        totalsBase[id] = tmap;
+        totalsAt[id] = at;
+      }
+      // 最新分项只跟随最高分那一次，避免"通过了却显示失败项"
+      const better = !old || newScore > oldScore || (newScore === oldScore && at >= (Number(old.at) || 0));
+      if (!better) return;
+      itemsBase[id] = nv;
+    });
+  }
+  meta.assessItems = itemsBase;
+  meta.assessTotals = totalsBase;
+  meta.assessTotalsAt = totalsAt;
+  meta.assessResetAt = assessResetAt;
+  if (data.reset) {
+    meta.hints = inMeta.hints || {};
+    meta.elapsedMs = inMeta.elapsedMs || 0;
+    // 全局重置：服务端评估数据整体清零，不接受这包里的旧分数/分项
+    meta.scores = {}; meta.hintsUsed = {}; meta.assessMs = {};
+    meta.assessItems = {}; meta.assessTotals = {}; meta.assessTotalsAt = {}; meta.assessResetAt = {};
+  }
   const doneJson = JSON.stringify(done);
   const doneAtJson = JSON.stringify(doneAt);
   const metaJson = JSON.stringify(meta);
@@ -879,16 +983,31 @@ function deleteLabProgress(student, lab) {
 
 function listLabProgress(lab) {
   lab = lab || 'all';
-  return queryAll(`SELECT s.name, p.done_count, p.total, p.started_at, p.updated_at, p.done_json
+  return queryAll(`SELECT s.name, p.done_count, p.total, p.started_at, p.updated_at, p.done_json, p.meta_json
                    FROM students s
                    LEFT JOIN lab_progress p ON p.student = s.name AND p.lab = ?
                    ORDER BY s.name`, [lab]).map(function (r) {
+    let meta = {};
+    try { meta = JSON.parse(r.meta_json || '{}') || {}; } catch (e) {}
+    let done = {};
+    try { done = JSON.parse(r.done_json || '{}') || {}; } catch (e) {}
+    const scores = meta.scores && typeof meta.scores === 'object' ? meta.scores : {};
+    const hintsUsed = meta.hintsUsed && typeof meta.hintsUsed === 'object' ? meta.hintsUsed : {};
+    const assessMs = meta.assessMs && typeof meta.assessMs === 'object' ? meta.assessMs : {};
+    const assessItems = meta.assessItems && typeof meta.assessItems === 'object' ? meta.assessItems : {};
+    const assessTotals = meta.assessTotals && typeof meta.assessTotals === 'object' ? meta.assessTotals : {};
     return {
       name: r.name,
       doneCount: r.done_count || 0,
       total: r.total || 0,
       startedAt: r.started_at || null,
-      updatedAt: r.updated_at || null
+      updatedAt: r.updated_at || null,
+      scores,
+      hintsUsed,
+      assessMs,
+      assessItems,
+      assessTotals,
+      done
     };
   });
 }
@@ -899,6 +1018,7 @@ module.exports = {
   updateStudentData, updateStudentStars, updateStudentMeta, updateStudentPassword, resetStudent,
   getTeacherPassword, checkTeacherMustChangePassword, setTeacherPassword,
   createSession, validateSession, cleanupExpiredSessions, invalidateStudentSessions, updateSessionActivity,
+  resetLabAssessment,
   DEFAULT_PASSWORD, TEACHER_DEFAULT_PASSWORD, isDefaultPassword, hashPassword, verifyPassword, isHashed, validatePasswordStrength,
   recordLoginAudit, incrementLoginCount, awardAchievements, awardTeacherAchievements, markLoginAchNotified,
   addBugReport, listBugReports, deleteBugReport, recordLogin, loginAchievementIds, newlyAwardedLoginIds,

@@ -40,7 +40,10 @@ const progressLimiter = rateLimit({
   message: { ok: false, error: '进度同步过于频繁，请稍后再试' }
 });
 router.use((req, res, next) => {
-  if (req.path === '/progress' || req.path.indexOf('/progress/') === 0) return next();   // 进度接口鉴权后再限流
+  if (req.path === '/progress' || req.path.indexOf('/progress/') === 0 ||
+      req.path.indexOf('/assess-stats') === 0 || req.path.indexOf('/assess-check-stats') === 0) {
+    return next();   // 进度与教师统计接口鉴权后再限流（机房 NAT 下避免共用 IP 桶）
+  }
   return labLimiter(req, res, next);
 });
 
@@ -59,7 +62,30 @@ function getLabConfig(lab) {
     if (hit && hit.stamp === stamp) return hit.val;
     const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
     const steps = Array.isArray(cfg.steps) ? cfg.steps : [];
-    const val = { ids: new Set(steps.map((s) => String(s.id))), total: steps.length };
+    const assess = new Map();
+    steps.forEach((s) => {
+      if (!s || !s.assessment) return;
+      const maxScore = (s.checks || []).reduce((a, c) => a + (Number(c.weight) || 0), 0) || 100;
+      const chapter = String(s.chapter || '');
+      // 分项显示用的短标签：章节号（1.9 / 2.9 / 5.7），没有章节号就用标题前几个字
+      const short = (chapter.split(/\s+/)[0] || String(s.title || s.id)).slice(0, 12);
+      const checks = (s.checks || []).map((ck) => ({
+        id: String(ck.id || ''),
+        label: String(ck.label || ck.id || ''),
+        weight: Number(ck.weight) || 0,
+        critical: !!ck.critical
+      })).filter((ck) => ck.id);
+      assess.set(String(s.id), {
+        passScore: Number(s.passScore) || 60,
+        maxScore,
+        hintMax: Math.max(1, (s.hints || []).length || 1),
+        label: short,
+        title: String(s.title || ''),
+        chapter,
+        checks
+      });
+    });
+    const val = { ids: new Set(steps.map((s) => String(s.id))), total: steps.length, assess };
     labCache.set(lab, { stamp, val });
     return val;
   } catch (e) {
@@ -235,9 +261,21 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   if (!labCfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
 
   // 只认服务端配置里的步骤 id；分母也用服务端步数，不信客户端 total
+  const rawMeta0 = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
+  const rawScores = rawMeta0.scores && typeof rawMeta0.scores === 'object' && !Array.isArray(rawMeta0.scores) ? rawMeta0.scores : {};
+  const assessCfg = labCfg.assess || new Map();
   const done = body.done && typeof body.done === 'object' && !Array.isArray(body.done) ? body.done : {};
   const cleanDone = {};
-  Object.keys(done).forEach((k) => { if (labCfg.ids.has(k) && done[k]) cleanDone[k] = 1; });
+  Object.keys(done).forEach((k) => {
+    if (!labCfg.ids.has(k) || !done[k]) return;
+    // 综合任务不能光靠 done 标记：必须服务端记录里分数达到及格线
+    const ac = assessCfg.get(k);
+    if (ac) {
+      const sc = Number(rawScores[k]);
+      if (!isFinite(sc) || sc < ac.passScore) return;
+    }
+    cleanDone[k] = 1;
+  });
   const doneAt = body.doneAt && typeof body.doneAt === 'object' && !Array.isArray(body.doneAt) ? body.doneAt : {};
   const cleanDoneAt = {};
   Object.keys(doneAt).forEach((k) => {
@@ -259,7 +297,60 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   }
   const elapsed = Number(rawMeta.elapsedMs);
   if (elapsed > 0) meta.elapsedMs = Math.min(elapsed, 365 * 24 * 3600 * 1000);
-  if (JSON.stringify(meta).length > 2000) {
+  // 综合任务：分数、提示档位、用时。只认配置里的步骤 id，数值一律夹紧。
+  ['scores', 'hintsUsed', 'assessMs'].forEach((key) => {
+    const src = rawMeta[key];
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    meta[key] = {};
+    Object.keys(src).slice(0, 100).forEach((id) => {
+      if (!labCfg.ids.has(id)) return;
+      const v = Number(src[id]);
+      if (!isFinite(v) || v <= 0) return;
+      const ac = assessCfg.get(id);
+      if (!ac) return;                       // 只接受综合任务步骤的分数/提示/用时
+      if (key === 'scores') meta[key][id] = Math.min(ac.maxScore, Math.round(v));
+      else if (key === 'hintsUsed') meta[key][id] = Math.min(ac.hintMax, Math.round(v));
+      else meta[key][id] = Math.min(v, 7 * 24 * 3600 * 1000);
+    });
+  });
+  const rawTouch = rawMeta.assessTouch;
+  if (rawTouch && typeof rawTouch === 'object' && !Array.isArray(rawTouch)) {
+    meta.assessTouch = {};
+    Object.keys(rawTouch).slice(0, 50).forEach((id) => {
+      if (!assessCfg.has(id)) return;
+      const v = Number(rawTouch[id]);
+      if (isFinite(v) && v > 0) meta.assessTouch[id] = Math.min(v, Date.now() + 86400000);
+    });
+  }
+  const rawItems = rawMeta.assessItems;
+  if (rawItems && typeof rawItems === 'object' && !Array.isArray(rawItems)) {
+    meta.assessItems = {};
+    Object.keys(rawItems).slice(0, 50).forEach((id) => {
+      const ac = assessCfg.get(id);
+      if (!ac || !Array.isArray(ac.checks) || !ac.checks.length) return;
+      const rec = rawItems[id];
+      if (!rec || !Array.isArray(rec.items)) return;
+      const byId = new Map(ac.checks.map((ck) => [ck.id, ck]));
+      const seen = {};
+      const items = [];
+      rec.items.slice(0, ac.checks.length).forEach((it) => {
+        if (!it || typeof it.id !== 'string') return;
+        const ck = byId.get(it.id);
+        if (!ck || seen[ck.id]) return;
+        seen[ck.id] = 1;
+        items.push({ id: ck.id, ok: !!it.ok });
+      });
+      if (items.length) {
+        const rawScore = Number(rawScores[id]) || 0;
+        meta.assessItems[id] = {
+          at: Number(rec.at) || Date.now(),
+          score: Math.min(ac.maxScore, Math.max(0, Math.round(rawScore))),
+          items
+        };
+      }
+    });
+  }
+  if (JSON.stringify(meta).length > 30000) {
     return res.status(400).json({ ok: false, error: '附加信息过大' });
   }
   const saved = db.saveLabProgress(req.session.name, lab, {
@@ -269,12 +360,237 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   res.json({ ok: true, data: saved });
 });
 
+// 综合任务分项：把 scores 按配置展开成 [ {label, score, max, passed, done} ]
+function decorateAssess(rows, cfg) {
+  const entries = Array.from((cfg.assess || new Map()).entries());
+  return rows.map((r) => {
+    const items = entries.map(([id, ac]) => {
+      const raw = Number(r.scores && r.scores[id]);
+      const has = isFinite(raw) && raw > 0;
+      const shown = has ? Math.min(ac.maxScore, raw) : null;
+      return {
+        id,
+        label: ac.label,
+        title: ac.title,
+        score: shown,
+        max: ac.maxScore,
+        passScore: ac.passScore,
+        passed: shown != null && shown >= ac.passScore,
+        done: !!(r.done && r.done[id])
+      };
+    });
+    const scored = items.filter((i) => i.score != null);
+    return Object.assign({}, r, {
+      assessItems: items,
+      assessPassed: items.filter((i) => i.passed).length,
+      assessTotal: items.length,
+      assessSum: scored.reduce((a, i) => a + i.score, 0),
+      assessMax: items.reduce((a, i) => a + i.max, 0)
+    });
+  });
+}
+
+// 重置单个综合任务：清掉这一题的完成标记、分数、提示档位、用时
+router.post('/progress/assess-reset', requireAuth, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.session.role !== 'student') {
+    return res.status(403).json({ ok: false, error: '仅学生可重置自己的任务' });
+  }
+  const body = req.body || {};
+  const lab = normalizeLab(body.lab);
+  const cfg = lab ? getLabConfig(lab) : null;
+  if (!cfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  const stepId = String(body.stepId || '');
+  if (!cfg.assess || !cfg.assess.has(stepId)) {
+    return res.status(400).json({ ok: false, error: '不是可重置的综合任务' });
+  }
+  const saved = db.resetLabAssessment(req.session.name, lab, stepId);
+  res.json({ ok: true, data: saved });
+});
+
+// 综合项目按题统计：提交数、通过率、平均分、平均提示档、平均用时
+router.get('/assess-stats', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const lab = normalizeLab(req.query.lab);
+  const cfg = lab ? getLabConfig(lab) : null;
+  if (!cfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  const rows = db.listLabProgress(lab);
+  const items = Array.from((cfg.assess || new Map()).entries()).map(([id, ac]) => {
+    let submitted = 0, passed = 0, scoreSum = 0, hintSum = 0, msSum = 0, msN = 0;
+    rows.forEach((r) => {
+      const rec = r.assessItems && r.assessItems[id];
+      const hasRec = !!(rec && Array.isArray(rec.items) && rec.items.length);
+      const raw = Number(r.scores && r.scores[id]);
+      const s = isFinite(raw) ? Math.min(ac.maxScore, Math.max(0, raw)) : 0;
+      const tot = r.assessTotals && r.assessTotals[id];
+      if (!hasRec && s <= 0 && !tot) return;
+      submitted += 1;
+      scoreSum += s;
+      if (s >= ac.passScore) passed += 1;
+      const h = Number(r.hintsUsed && r.hintsUsed[id]);
+      if (isFinite(h) && h > 0) hintSum += h;
+      const ms = Number(r.assessMs && r.assessMs[id]);
+      if (isFinite(ms) && ms > 0) { msSum += ms; msN += 1; }
+    });
+    return {
+      id,
+      label: ac.label,
+      title: ac.title,
+      max: ac.maxScore,
+      passScore: ac.passScore,
+      submitted,
+      passed,
+      passRate: submitted ? Math.round(passed / submitted * 100) : 0,
+      avgScore: submitted ? Math.round(scoreSum / submitted) : null,
+      avgHints: submitted ? Math.round(hintSum / submitted * 10) / 10 : null,
+      avgMs: msN ? Math.round(msSum / msN) : null
+    };
+  });
+  res.json({ ok: true, data: { totalStudents: rows.length, items } });
+});
+
+// 综合项目按评分点统计：看全班最常卡在哪一项
+router.get('/assess-check-stats', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const lab = normalizeLab(req.query.lab);
+  const cfg = lab ? getLabConfig(lab) : null;
+  if (!cfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  const rows = db.listLabProgress(lab);
+  const items = Array.from((cfg.assess || new Map()).entries()).map(([id, ac]) => {
+    const stats = new Map((ac.checks || []).map((ck) => [ck.id, {
+      id: ck.id, label: ck.label, weight: ck.weight, critical: ck.critical, attempts: 0, failed: 0
+    }]));
+    let submitted = 0;
+    rows.forEach((r) => {
+      const rec = r.assessItems && r.assessItems[id];
+      const hasRec = !!(rec && Array.isArray(rec.items) && rec.items.length);
+      const raw = Number(r.scores && r.scores[id]);
+      const tot = r.assessTotals && r.assessTotals[id];
+      if (!hasRec && !(isFinite(raw) && raw > 0) && !tot) return;
+      submitted += 1;
+      if (tot && typeof tot === 'object') {
+        Object.keys(tot).forEach((cid) => {
+          const st = stats.get(cid);
+          if (!st) return;
+          st.attempts += Number(tot[cid].a) || 0;
+          st.failed += Number(tot[cid].f) || 0;
+        });
+      } else if (hasRec) {
+        rec.items.forEach((it) => {
+          const st = stats.get(it.id);
+          if (!st) return;
+          st.attempts += 1;
+          if (!it.ok) st.failed += 1;
+        });
+      }
+    });
+    return {
+      id,
+      label: ac.label,
+      title: ac.title,
+      submitted,
+      checks: Array.from(stats.values()).map((st) => Object.assign({}, st, {
+        failRate: st.attempts ? Math.round(st.failed / st.attempts * 100) : 0
+      }))
+    };
+  });
+  res.json({ ok: true, data: { totalStudents: rows.length, items } });
+});
+
+router.get('/assess-check-stats.csv', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const lab = normalizeLab(req.query.lab);
+  const cfg = lab ? getLabConfig(lab) : null;
+  if (!cfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  const rows = db.listLabProgress(lab);
+  const csvEsc = (v) => {
+    let s = String(v == null ? '' : v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const lines = [['项目', '评分点', '分值', '关键项', '作答数', '失败数', '失败率'].map(csvEsc).join(',')];
+  Array.from((cfg.assess || new Map()).entries()).forEach(([id, ac]) => {
+    const stats = new Map((ac.checks || []).map((ck) => [ck.id, { ck, attempts: 0, failed: 0 }]));
+    rows.forEach((r) => {
+      const rec = r.assessItems && r.assessItems[id];
+      const hasRec = !!(rec && Array.isArray(rec.items) && rec.items.length);
+      const tot = r.assessTotals && r.assessTotals[id];
+      if (tot && typeof tot === 'object') {
+        Object.keys(tot).forEach((cid) => {
+          const st = stats.get(cid);
+          if (!st) return;
+          st.attempts += Number(tot[cid].a) || 0;
+          st.failed += Number(tot[cid].f) || 0;
+        });
+      } else if (hasRec) {
+        rec.items.forEach((it) => {
+          const st = stats.get(it.id);
+          if (!st) return;
+          st.attempts += 1;
+          if (!it.ok) st.failed += 1;
+        });
+      }
+    });
+    stats.forEach((st) => {
+      lines.push([ac.label, st.ck.label, st.ck.weight, st.ck.critical ? '关键项' : '', st.attempts, st.failed,
+        st.attempts ? Math.round(st.failed / st.attempts * 100) + '%' : ''].map(csvEsc).join(','));
+    });
+  });
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="assess-check-stats-' + stamp + '.csv"');
+  res.send('\ufeff' + lines.join('\r\n'));
+});
+
+router.get('/assess-stats.csv', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const lab = normalizeLab(req.query.lab);
+  const cfg = lab ? getLabConfig(lab) : null;
+  if (!cfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  const rows = db.listLabProgress(lab);
+  const csvEsc = (v) => {
+    let s = String(v == null ? '' : v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  };
+  const lines = [['项目', '满分', '及格线', '提交数', '通过数', '通过率', '平均分', '平均提示档', '平均用时(分)'].map(csvEsc).join(',')];
+  Array.from((cfg.assess || new Map()).entries()).forEach(([id, ac]) => {
+    let submitted = 0, passed = 0, scoreSum = 0, hintSum = 0, msSum = 0, msN = 0;
+    rows.forEach((r) => {
+      const rec = r.assessItems && r.assessItems[id];
+      const hasRec = !!(rec && Array.isArray(rec.items) && rec.items.length);
+      const raw = Number(r.scores && r.scores[id]);
+      const s = isFinite(raw) ? Math.min(ac.maxScore, Math.max(0, raw)) : 0;
+      const tot = r.assessTotals && r.assessTotals[id];
+      if (!hasRec && s <= 0 && !tot) return;
+      submitted += 1; scoreSum += s;
+      if (s >= ac.passScore) passed += 1;
+      const h = Number(r.hintsUsed && r.hintsUsed[id]);
+      if (isFinite(h) && h > 0) hintSum += h;
+      const ms = Number(r.assessMs && r.assessMs[id]);
+      if (isFinite(ms) && ms > 0) { msSum += ms; msN += 1; }
+    });
+    lines.push([ac.label, ac.maxScore, ac.passScore, submitted, passed,
+      submitted ? Math.round(passed / submitted * 100) + '%' : '0%',
+      submitted ? Math.round(scoreSum / submitted) : '',
+      submitted ? Math.round(hintSum / submitted * 10) / 10 : '',
+      msN ? Math.round(msSum / msN / 60000 * 10) / 10 : ''].map(csvEsc).join(','));
+  });
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="assess-stats-' + stamp + '.csv"');
+  res.send('\ufeff' + lines.join('\r\n'));
+});
+
 router.get('/progress/all', requireAuth, requireTeacher, progressLimiter, (req, res) => {
   res.set('Cache-Control', 'no-store');
   const lab = normalizeLab(req.query.lab);
   const cfg = lab ? getLabConfig(lab) : null;
   if (!cfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
-  const rows = db.listLabProgress(lab).map((r) => Object.assign({}, r, { total: r.total || cfg.total }));
+  const rows = decorateAssess(
+    db.listLabProgress(lab).map((r) => Object.assign({}, r, { total: r.total || cfg.total })),
+    cfg
+  );
   res.json({ ok: true, data: rows });
 });
 
@@ -283,17 +599,28 @@ router.get('/progress.csv', requireAuth, requireTeacher, progressLimiter, (req, 
   const lab = normalizeLab(req.query.lab);
   if (!lab || !getLabConfig(lab)) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
   const cfg = getLabConfig(lab);
-  const rows = db.listLabProgress(lab).map((r) => Object.assign({}, r, { total: r.total || cfg.total }));
+  const rows = decorateAssess(
+    db.listLabProgress(lab).map((r) => Object.assign({}, r, { total: r.total || cfg.total })),
+    cfg
+  );
+  const assessCols = Array.from((cfg.assess || new Map()).entries()).map(([id, ac]) => ({ id, label: ac.label }));
   const csvEsc = (v) => {
     let s = String(v == null ? '' : v);
     // 防 Excel 公式注入：= + - @ 开头加前导单引号
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return '"' + s.replace(/"/g, '""') + '"';
   };
-  const lines = [['姓名', '完成数', '总数', '完成率', '开始时间', '最近更新'].map(csvEsc).join(',')];
+  const head = ['姓名', '完成数', '总数', '完成率', '综合任务通过数', '综合任务总数']
+    .concat(assessCols.map((c) => '综合任务-' + c.label))
+    .concat(['综合任务得分合计', '综合任务满分', '开始时间', '最近更新']);
+  const lines = [head.map(csvEsc).join(',')];
   rows.forEach((r) => {
     const pct = r.total ? Math.round(r.doneCount / r.total * 100) + '%' : '0%';
-    lines.push([r.name, r.doneCount, r.total, pct, r.startedAt || '', r.updatedAt || ''].map(csvEsc).join(','));
+    const byId = {};
+    (r.assessItems || []).forEach((i) => { byId[i.id] = i.score == null ? '' : i.score; });
+    lines.push([r.name, r.doneCount, r.total, pct, r.assessPassed, r.assessTotal]
+      .concat(assessCols.map((c) => byId[c.id]))
+      .concat([r.assessSum, r.assessMax, r.startedAt || '', r.updatedAt || '']).map(csvEsc).join(','));
   });
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
