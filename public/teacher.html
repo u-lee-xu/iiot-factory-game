@@ -215,6 +215,20 @@ tbody tr:last-child td { border-bottom: none; }
   </section>
   <section class="table-wrap" id="surveyDist" style="margin-top:12px"></section>
 
+  <!-- 访问统计 -->
+  <section class="controls" style="margin-top:28px">
+    <h2>
+      👁 访问统计
+      <button class="btn secondary" onclick="loadViews()">🔄 刷新</button>
+    </h2>
+    <div style="font-size:16px;color:#6b7280">教材站页面浏览；同一标签页同一页只计一次，刷新不重复计数。</div>
+  </section>
+  <section class="table-wrap" id="viewsSummary">
+    <div class="loading">加载中...</div>
+  </section>
+  <section class="table-wrap" id="viewsTop" style="margin-top:12px"></section>
+  <section class="table-wrap" id="viewsDaily" style="margin-top:12px"></section>
+
   <!-- Bug 反馈 -->
   <section class="controls" style="margin-top:28px">
     <h2>🐛 Bug 反馈 · 抓虫有奖</h2>
@@ -706,6 +720,34 @@ async function resetSurvey(student) {
   loadSurvey();
 }
 
+// ===== 访问统计 =====
+async function loadViews() {
+  const data = await api('/views/stats');
+  if (!data) return;
+  const d = data.data || {};
+  $('viewsSummary').innerHTML =
+    '<div class="dashboard-grid" style="padding:16px;margin:0">' +
+      '<div class="dash-card"><div class="label">总浏览</div><div class="value">' + (d.total || 0) + '</div></div>' +
+      '<div class="dash-card"><div class="label">今日浏览</div><div class="value">' + (d.today || 0) + '</div></div>' +
+      '<div class="dash-card"><div class="label">统计页面</div><div class="value">' + (d.pages || 0) + '</div></div>' +
+    '</div>';
+
+  const top = d.top || [];
+  $('viewsTop').innerHTML = top.length
+    ? '<table><thead><tr><th>#</th><th>页面</th><th>浏览量</th><th>最近</th></tr></thead><tbody>' +
+      top.map((r, i) => '<tr><td>' + (i + 1) + '</td><td>' + esc(r.path) + '</td><td>' + (r.views || 0) + '</td>' +
+        '<td style="color:#6b7280">' + esc(r.updated_at || '') + '</td></tr>').join('') +
+      '</tbody></table>'
+    : '<div class="empty">还没有浏览记录。</div>';
+
+  const daily = d.daily || [];
+  $('viewsDaily').innerHTML = daily.length
+    ? '<table><thead><tr><th>日期</th><th>浏览量</th></tr></thead><tbody>' +
+      daily.map(r => '<tr><td>' + esc(r.day) + '</td><td>' + (r.views || 0) + '</td></tr>').join('') +
+      '</tbody></table>'
+    : '';
+}
+
 // ===== 导出 =====
 function exportProgress() {
   window.open(API + '/teacher/export/progress', '_blank');
@@ -754,6 +796,7 @@ function logout(){ sessionStorage.clear(); window.location.href='/textbook/admin
   loadAssessStats().catch(function (e) { console.error('loadAssessStats', e); });
   loadAssessCheckStats().catch(function (e) { console.error('loadAssessCheckStats', e); });
   loadSurvey().catch(function (e) { console.error('loadSurvey', e); });
+  loadViews().catch(function (e) { console.error('loadViews', e); });
   loadBugReports().catch(function (e) { console.error('loadBugReports', e); });
   await loadStudents().catch(function (e) { console.error('loadStudents', e); });
 })();

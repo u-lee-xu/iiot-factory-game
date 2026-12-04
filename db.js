@@ -244,6 +244,18 @@ async function init() {
     reset_at INTEGER,
     PRIMARY KEY (student, version)
   )`);
+  // 教材站页面浏览：总计数 + 按天分路径计数（前端同一标签页同一页只计一次）
+  db.exec(`CREATE TABLE IF NOT EXISTS page_views (
+    path TEXT PRIMARY KEY,
+    views INTEGER DEFAULT 0,
+    updated_at TEXT
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS page_views_daily (
+    day TEXT NOT NULL,
+    path TEXT NOT NULL,
+    views INTEGER DEFAULT 0,
+    PRIMARY KEY (day, path)
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS teacher (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     password TEXT NOT NULL DEFAULT '',
@@ -1093,6 +1105,37 @@ function resetSurvey(student, version) {
   return true;
 }
 
+// ===== 教材站页面浏览统计 =====
+function getPageView(path) {
+  const row = queryOne('SELECT path, views FROM page_views WHERE path = ?', [path]);
+  const totalRow = queryOne('SELECT SUM(views) AS total FROM page_views');
+  return {
+    path,
+    count: row ? (row.views || 0) : 0,
+    total: totalRow ? (totalRow.total || 0) : 0
+  };
+}
+
+function recordPageView(path) {
+  const day = localDateString();
+  exec(`INSERT INTO page_views (path, views, updated_at) VALUES (?, 1, datetime('now','localtime'))
+        ON CONFLICT(path) DO UPDATE SET views = views + 1, updated_at = datetime('now','localtime')`, [path]);
+  exec(`INSERT INTO page_views_daily (day, path, views) VALUES (?, ?, 1)
+        ON CONFLICT(day, path) DO UPDATE SET views = views + 1`, [day, path]);
+  save();
+  return getPageView(path);
+}
+
+function listPageViews(limit) {
+  return queryAll('SELECT path, views, updated_at FROM page_views ORDER BY views DESC, path ASC LIMIT ?',
+    [limit || 100]);
+}
+
+function getPageViewDaily(days) {
+  return queryAll('SELECT day, SUM(views) AS views FROM page_views_daily GROUP BY day ORDER BY day DESC LIMIT ?',
+    [days || 14]);
+}
+
 module.exports = {
   init, save, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
@@ -1120,5 +1163,7 @@ module.exports = {
   // 教材网页沙盒进度
   getLabProgress, saveLabProgress, listLabProgress, deleteLabProgress,
   // 学生问卷
-  getSurvey, saveSurvey, listSurveys, resetSurvey
+  getSurvey, saveSurvey, listSurveys, resetSurvey,
+  // 教材站页面浏览
+  getPageView, recordPageView, listPageViews, getPageViewDaily
 };
