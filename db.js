@@ -231,6 +231,19 @@ async function init() {
     ua TEXT,
     created_at TEXT DEFAULT (datetime('now','localtime'))
   )`);
+  // 学生问卷（v2）：同一学生/匿名号 + 版本只保留一行，重填覆盖并累加提交次数
+  db.exec(`CREATE TABLE IF NOT EXISTS survey_v2 (
+    student TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 2,
+    answers TEXT NOT NULL,
+    first_at INTEGER,
+    updated_at INTEGER,
+    submit_count INTEGER DEFAULT 1,
+    ip TEXT,
+    ua TEXT,
+    reset_at INTEGER,
+    PRIMARY KEY (student, version)
+  )`);
   db.exec(`CREATE TABLE IF NOT EXISTS teacher (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     password TEXT NOT NULL DEFAULT '',
@@ -1012,6 +1025,74 @@ function listLabProgress(lab) {
   });
 }
 
+// ===== 学生问卷 v2 =====
+function getSurvey(student, version) {
+  const row = queryOne('SELECT * FROM survey_v2 WHERE student = ? AND version = ?', [student, version || 2]);
+  if (!row) return null;
+  let answers = {};
+  try { answers = JSON.parse(row.answers || '{}') || {}; } catch (e) { answers = {}; }
+  return {
+    student: row.student,
+    version: row.version,
+    answers,
+    firstAt: row.first_at || null,
+    updatedAt: row.updated_at || null,
+    submitCount: row.submit_count || 0,
+    ip: row.ip || '',
+    ua: row.ua || '',
+    resetAt: row.reset_at || null
+  };
+}
+
+function saveSurvey(student, answers, meta) {
+  const version = (meta && meta.version) || 2;
+  const now = Date.now();
+  const ip = String((meta && meta.ip) || '').slice(0, 64);
+  const ua = String((meta && meta.ua) || '').slice(0, 200);
+  const json = JSON.stringify(answers || {});
+  const existing = queryOne('SELECT first_at FROM survey_v2 WHERE student = ? AND version = ?', [student, version]);
+  if (existing) {
+    exec(`UPDATE survey_v2 SET answers = ?, updated_at = ?, submit_count = submit_count + 1,
+          ip = ?, ua = ? WHERE student = ? AND version = ?`,
+      [json, now, ip, ua, student, version]);
+  } else {
+    exec(`INSERT INTO survey_v2 (student, version, answers, first_at, updated_at, submit_count, ip, ua)
+          VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+      [student, version, json, now, now, ip, ua]);
+  }
+  save();
+  return getSurvey(student, version);
+}
+
+function listSurveys(version) {
+  return queryAll('SELECT * FROM survey_v2 WHERE version = ? ORDER BY updated_at DESC, student ASC', [version || 2])
+    .map((row) => {
+      let answers = {};
+      try { answers = JSON.parse(row.answers || '{}') || {}; } catch (e) { answers = {}; }
+      return {
+        student: row.student,
+        version: row.version,
+        answers,
+        firstAt: row.first_at || null,
+        updatedAt: row.updated_at || null,
+        submitCount: row.submit_count || 0,
+        ip: row.ip || '',
+        ua: row.ua || '',
+        resetAt: row.reset_at || null
+      };
+    });
+}
+
+function resetSurvey(student, version) {
+  const v = version || 2;
+  const row = queryOne('SELECT student FROM survey_v2 WHERE student = ? AND version = ?', [student, v]);
+  if (!row) return false;
+  exec(`UPDATE survey_v2 SET answers = '{}', submit_count = 0, reset_at = ?, updated_at = ?
+        WHERE student = ? AND version = ?`, [Date.now(), Date.now(), student, v]);
+  save();
+  return true;
+}
+
 module.exports = {
   init, save, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
@@ -1037,5 +1118,7 @@ module.exports = {
   // 星宇培训练习开关
   getPracticeOpen, setPracticeOpen,
   // 教材网页沙盒进度
-  getLabProgress, saveLabProgress, listLabProgress, deleteLabProgress
+  getLabProgress, saveLabProgress, listLabProgress, deleteLabProgress,
+  // 学生问卷
+  getSurvey, saveSurvey, listSurveys, resetSurvey
 };

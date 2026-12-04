@@ -200,6 +200,21 @@ tbody tr:last-child td { border-bottom: none; }
     <div class="loading">加载中...</div>
   </section>
 
+  <!-- 学生问卷 -->
+  <section class="controls" style="margin-top:28px">
+    <h2>
+      📝 课程问卷
+      <button class="btn" onclick="exportSurveyCsv('key')">📥 导出问卷 CSV（题号）</button>
+      <button class="btn" onclick="exportSurveyCsv('zh')">📥 导出问卷 CSV（中文）</button>
+      <button class="btn secondary" onclick="loadSurvey()">🔄 刷新</button>
+    </h2>
+    <div style="font-size:16px;color:#6b7280">学生问卷 /textbook/survey/ 的提交情况；匿名提交显示为“匿名”，不关联沙盒进度。</div>
+  </section>
+  <section class="table-wrap" id="surveyTable">
+    <div class="loading">加载中...</div>
+  </section>
+  <section class="table-wrap" id="surveyDist" style="margin-top:12px"></section>
+
   <!-- Bug 反馈 -->
   <section class="controls" style="margin-top:28px">
     <h2>🐛 Bug 反馈 · 抓虫有奖</h2>
@@ -618,6 +633,79 @@ async function exportLabCsv() {
   URL.revokeObjectURL(url);
 }
 
+// ===== 学生问卷 =====
+async function loadSurvey() {
+  const box = $('surveyTable');
+  const distBox = $('surveyDist');
+  const data = await api('/survey/stats');
+  if (!data) return;
+  const d = data.data || {};
+  const rows = d.rows || [];
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty">还没有问卷提交。</div>';
+    distBox.innerHTML = '';
+    return;
+  }
+
+  let html = '<table><thead><tr><th>学生/匿名号</th><th>是否登录</th><th>提交时间</th><th>提交次数</th><th>沙盒完成</th><th>综合任务分</th><th>操作</th></tr></thead><tbody>';
+  rows.forEach(r => {
+    html += '<tr>' +
+      '<td>' + esc(r.anonymous ? '匿名' : r.student) + '</td>' +
+      '<td>' + (r.anonymous ? '否' : '是') + '</td>' +
+      '<td style="color:#6b7280">' + esc(r.updatedAt || '') + '</td>' +
+      '<td>' + (r.submitCount || 0) + '</td>' +
+      '<td>' + (r.anonymous ? '—' : (r.labDone || 0) + ' / ' + (r.labTotal || 0)) + '</td>' +
+      '<td>' + (r.anonymous ? '—' : (r.assessSum || 0) + ' / ' + (d.assessMax || 0)) + '</td>' +
+      '<td><button class="detail-btn" data-reset="' + esc(r.student) + '">重置</button></td>' +
+      '</tr>';
+  });
+  html += '</tbody></table>';
+  box.innerHTML = html;
+  box.querySelectorAll('[data-reset]').forEach(btn => {
+    btn.addEventListener('click', () => resetSurvey(btn.getAttribute('data-reset')));
+  });
+
+  const qs = (d.questions || []).filter(q => q.type === 'single' || q.type === 'scale' || q.type === 'multi');
+  if (!qs.length) { distBox.innerHTML = ''; return; }
+  let dist = '<div style="padding:14px 16px;border-bottom:1px solid #e2e2e3;color:#3451b2;font-weight:600">每题分布</div>';
+  qs.forEach(q => {
+    const options = q.type === 'scale' ? ['1', '2', '3', '4', '5'] : (q.options || []);
+    const counts = q.distribution || {};
+    const rowsHtml = options.map(o => '<tr><td>' + esc(o) + '</td><td>' + (counts[o] || 0) + '</td></tr>').join('');
+    dist += '<details style="padding:10px 16px;border-bottom:1px solid #e5e7eb">' +
+      '<summary style="cursor:pointer;color:#3451b2">' + esc(q.key) + ' ' + esc(q.text) + '</summary>' +
+      '<table style="margin-top:8px"><thead><tr><th>选项</th><th>人数</th></tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+      '</details>';
+  });
+  distBox.innerHTML = dist;
+}
+
+async function exportSurveyCsv(header) {
+  const res = await fetch(API + '/survey/export.csv?header=' + encodeURIComponent(header), {
+    headers: { 'Authorization': 'Bearer ' + getToken() }
+  });
+  if (!res.ok) { showToast('导出失败，请重新登录', 'error'); return; }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'survey-' + header + '-' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  // 立刻 revoke 会让部分浏览器取消下载，延后清理
+  setTimeout(function () { a.remove(); URL.revokeObjectURL(url); }, 1500);
+}
+
+async function resetSurvey(student) {
+  if (!confirm('重置这条问卷？学生下次提交会重新记录。')) return;
+  const data = await api('/survey/reset', { method: 'POST', body: JSON.stringify({ student }) });
+  if (!data || !data.ok) {
+    if (data) showToast(data.error || '重置失败', 'error');
+    return;
+  }
+  loadSurvey();
+}
+
 // ===== 导出 =====
 function exportProgress() {
   window.open(API + '/teacher/export/progress', '_blank');
@@ -665,6 +753,7 @@ function logout(){ sessionStorage.clear(); window.location.href='/textbook/admin
   loadLabProgress().catch(function (e) { console.error('loadLabProgress', e); });
   loadAssessStats().catch(function (e) { console.error('loadAssessStats', e); });
   loadAssessCheckStats().catch(function (e) { console.error('loadAssessCheckStats', e); });
+  loadSurvey().catch(function (e) { console.error('loadSurvey', e); });
   loadBugReports().catch(function (e) { console.error('loadBugReports', e); });
   await loadStudents().catch(function (e) { console.error('loadStudents', e); });
 })();

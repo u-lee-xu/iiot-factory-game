@@ -36,7 +36,7 @@ const progressLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => (req.session && req.session.name) || req.ip,
+  keyGenerator: (req) => (req.session && req.session.name) || rateLimit.ipKeyGenerator(req.ip),
   message: { ok: false, error: '进度同步过于频繁，请稍后再试' }
 });
 router.use((req, res, next) => {
