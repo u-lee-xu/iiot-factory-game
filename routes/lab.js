@@ -39,10 +39,20 @@ const progressLimiter = rateLimit({
   keyGenerator: (req) => (req.session && req.session.name) || rateLimit.ipKeyGenerator(req.ip),
   message: { ok: false, error: '进度同步过于频繁，请稍后再试' }
 });
+// 云端工程同样按学生计，避免机房 NAT 共用一个 IP 桶
+const projectLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.session && req.session.name) || rateLimit.ipKeyGenerator(req.ip),
+  message: { ok: false, error: '工程读写过于频繁，请稍后再试' }
+});
 router.use((req, res, next) => {
   if (req.path === '/progress' || req.path.indexOf('/progress/') === 0 ||
+      req.path === '/project' ||
       req.path.indexOf('/assess-stats') === 0 || req.path.indexOf('/assess-check-stats') === 0) {
-    return next();   // 进度与教师统计接口鉴权后再限流（机房 NAT 下避免共用 IP 桶）
+    return next();   // 进度、工程与教师统计接口鉴权后再限流（机房 NAT 下避免共用 IP 桶）
   }
   return labLimiter(req, res, next);
 });
@@ -239,6 +249,66 @@ function normalizeLab(v) {
   const lab = String(v || 'all').trim();
   return /^[a-z0-9_-]{1,32}$/.test(lab) ? lab : null;
 }
+
+// ── 云端工程：单工程覆盖式保存（当前只开放 plc）──
+const PROJECT_FORMAT = 'textbook-plc-project';
+const PROJECT_VERSION = 1;
+const PROJECT_MAX_BYTES = 512 * 1024;
+
+function isPlainObject(v) {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+
+function validateLabProject(project) {
+  if (!isPlainObject(project)) return '工程数据格式不正确';
+  if (project.format !== PROJECT_FORMAT) return '工程格式不正确';
+  if (project.version !== PROJECT_VERSION) return '工程版本不支持';
+  if (typeof project.code !== 'string') return '工程代码缺失';
+  return null;
+}
+
+router.get('/project', requireAuth, projectLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.session.role !== 'student') {
+    return res.status(403).json({ ok: false, error: '仅学生可读写自己的工程' });
+  }
+  const lab = normalizeLab(req.query.lab);
+  if (!lab || lab !== 'plc' || !getLabConfig(lab)) {
+    return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  }
+  try {
+    res.json({ ok: true, data: { project: db.getLabProject(req.session.name, lab) } });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: '读取失败' });
+  }
+});
+
+router.put('/project', requireAuth, projectLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.session.role !== 'student') {
+    return res.status(403).json({ ok: false, error: '仅学生可读写自己的工程' });
+  }
+  const body = req.body || {};
+  const lab = normalizeLab(body.lab);
+  if (!lab || lab !== 'plc' || !getLabConfig(lab)) {
+    return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  }
+  const project = body.project;
+  const invalid = validateLabProject(project);
+  if (invalid) return res.status(400).json({ ok: false, error: invalid });
+
+  // 原始请求体已由 server.js 单独放宽到 512KB；这里再兜一层存储体积
+  const json = JSON.stringify(project);
+  if (Buffer.byteLength(json, 'utf8') > PROJECT_MAX_BYTES) {
+    return res.status(413).json({ ok: false, error: '工程文件过大' });
+  }
+  try {
+    const saved = db.saveLabProject(req.session.name, lab, project);
+    res.json({ ok: true, data: saved });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: '保存失败' });
+  }
+});
 
 router.get('/progress', requireAuth, progressLimiter, (req, res) => {
   res.set('Cache-Control', 'no-store');
