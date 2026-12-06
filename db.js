@@ -231,6 +231,14 @@ async function init() {
     ua TEXT,
     created_at TEXT DEFAULT (datetime('now','localtime'))
   )`);
+  // 教材沙盒云端工程：每学生 + 沙盒只保留一份，再次保存覆盖
+  db.exec(`CREATE TABLE IF NOT EXISTS lab_project (
+    student TEXT NOT NULL,
+    lab TEXT NOT NULL DEFAULT 'plc',
+    project_json TEXT NOT NULL,
+    updated_at TEXT,
+    PRIMARY KEY (student, lab)
+  )`);
   // 学生问卷（v2）：同一学生/匿名号 + 版本只保留一行，重填覆盖并累加提交次数
   db.exec(`CREATE TABLE IF NOT EXISTS survey_v2 (
     student TEXT NOT NULL,
@@ -351,6 +359,7 @@ function deleteStudent(name) {
   exec("DELETE FROM sessions WHERE role = 'student' AND name = ?", [name]);
   exec('DELETE FROM lab_progress WHERE student = ?', [name]);
   exec('DELETE FROM lab_progress_log WHERE student = ?', [name]);
+  exec('DELETE FROM lab_project WHERE student = ?', [name]);
   save();
   return true;
 }
@@ -447,6 +456,7 @@ function resetStudent(name) {
   exec("UPDATE students SET check_data = '{}', stars_data = '{}', achievements = '{}', level_finish_times = '{}', teacher_awards = '{}' WHERE name = ?", [name]);
   exec('DELETE FROM lab_progress WHERE student = ?', [name]);
   exec('DELETE FROM lab_progress_log WHERE student = ?', [name]);
+  exec('DELETE FROM lab_project WHERE student = ?', [name]);
   save();
   return true;
 }
@@ -1006,6 +1016,28 @@ function deleteLabProgress(student, lab) {
   save();
 }
 
+// ===== 教材沙盒云端工程（覆盖式单工程） =====
+function getLabProject(student, lab) {
+  const row = queryOne('SELECT project_json FROM lab_project WHERE student = ? AND lab = ?',
+    [student, lab || 'plc']);
+  if (!row) return null;
+  try { return JSON.parse(row.project_json); } catch (e) { return null; }
+}
+
+function saveLabProject(student, lab, project) {
+  const json = JSON.stringify(project);
+  exec(`INSERT INTO lab_project (student, lab, project_json, updated_at)
+        VALUES (?, ?, ?, datetime('now','localtime'))
+        ON CONFLICT(student, lab) DO UPDATE SET
+          project_json = excluded.project_json,
+          updated_at = excluded.updated_at`,
+    [student, lab || 'plc', json]);
+  save();
+  const row = queryOne('SELECT updated_at FROM lab_project WHERE student = ? AND lab = ?',
+    [student, lab || 'plc']);
+  return { updatedAt: row ? row.updated_at : null };
+}
+
 function listLabProgress(lab) {
   lab = lab || 'all';
   return queryAll(`SELECT s.name, p.done_count, p.total, p.started_at, p.updated_at, p.done_json, p.meta_json
@@ -1162,6 +1194,8 @@ module.exports = {
   getPracticeOpen, setPracticeOpen,
   // 教材网页沙盒进度
   getLabProgress, saveLabProgress, listLabProgress, deleteLabProgress,
+  // 教材沙盒云端工程
+  getLabProject, saveLabProject,
   // 学生问卷
   getSurvey, saveSurvey, listSurveys, resetSurvey,
   // 教材站页面浏览

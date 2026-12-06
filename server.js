@@ -38,6 +38,21 @@ app.use('/textbook', (req, res, next) => {
 });
 
 // 请求体大小限制（防止大包攻击）
+// PLC 云端工程单独放宽到 512KB，其余接口仍保持 100KB
+const projectJsonParser = express.json({ limit: '512kb' });
+app.use((req, res, next) => {
+  if (req.path !== '/api/lab/project') return next();
+  projectJsonParser(req, res, (err) => {
+    if (!err) return next();
+    if (err.type === 'entity.too.large' || err.status === 413) {
+      return res.status(413).json({ ok: false, error: '工程文件过大' });
+    }
+    if (err.type === 'entity.parse.failed') {
+      return res.status(400).json({ ok: false, error: '工程数据格式不正确' });
+    }
+    next(err);
+  });
+});
 app.use(express.json({ limit: '100kb' }));
 
 // 通用 API 限流：每 IP 每分钟 120 请求
