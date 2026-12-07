@@ -107,6 +107,7 @@ function validateStudentItem(raw) {
   if (FORMULA_PREFIX_RE.test(name)) return { error: `${rowLabel}：${name} 姓名不能以 = + - @ 等公式字符开头` };
   if (studentId && !STUDENT_ID_RE.test(studentId)) return { error: `${rowLabel}：${name} 学号需为 6–20 位数字` };
   if (className.length > 32) return { error: `${rowLabel}：${name} 班级过长（最多 32 字）` };
+  if (FORMULA_PREFIX_RE.test(className)) return { error: `${rowLabel}：${name} 班级不能以 = + - @ 等公式字符开头` };
   return { name, studentId, className, rowLabel };
 }
 async function upsertStudentItems(items, results) {
@@ -203,6 +204,9 @@ router.post('/students/import', async (req, res) => {
   const dataRows = rows.slice(1)
     .map((cols, i) => ({ cols, line: i + 2 }))
     .filter(({ cols }) => cols.some(c => String(c || '').trim() !== ''));
+  if (!dataRows.length) {
+    return res.status(400).json({ ok: false, error: 'CSV 至少需要表头 + 1 行数据' });
+  }
   if (dataRows.length > MAX_BATCH) {
     return res.status(400).json({ ok: false, error: `单次最多 ${MAX_BATCH} 条` });
   }
