@@ -29,7 +29,11 @@ router.get('/students', async (req, res) => {
     const completion = total ? Math.round(done / total * 100) : 0;
     students.push({
       name: s.name, studentId: s.student_id || '', className: s.class_name || '', xp, completion, check, stars: JSON.parse(s.stars_data || '{}'),
-      hasPassword: !(await db.isDefaultPassword(s.password)),
+      // 只有“从未改过密码”的账号才需要 bcrypt 比对；已改过的一律视为自定义密码，
+      // 否则 48 个学生串行比 bcrypt 会把首屏拖到 20 秒
+      hasPassword: !!(s.password_changed_at || s.must_change_password !== 1)
+        ? true
+        : !(await db.isDefaultPassword(s.password)),
       created_at: s.created_at,
       loginCount: s.login_count || 0,
       lastLoginDate: s.last_login_date || '',
