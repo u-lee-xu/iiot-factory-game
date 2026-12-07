@@ -272,7 +272,7 @@ function render(){
   const pct= total? Math.round(done/total*100) : 0;
   $('sName').textContent = NAME;
   $('hName').textContent = NAME;
-  $('sMeta').textContent = '创建时间：' + (student.created_at||'—') + ' · 登录 ' + (student.loginCount||0) + ' 次 · 最近登录：' + (student.lastLoginDate||'—') + ' · 连续 ' + (student.loginStreak||0) + ' 天';
+  $('sMeta').textContent = '学号：' + (student.studentId || '—') + ' · 班级：' + (student.className || '未分班') + ' · 创建时间：' + (student.created_at||'—') + ' · 登录 ' + (student.loginCount||0) + ' 次 · 最近登录：' + (student.lastLoginDate||'—') + ' · 连续 ' + (student.loginStreak||0) + ' 天';
   $('sRank').textContent = '🏅 ' + rankForXP(xp).name;
   $('sPwInit').style.display = student.isDefaultPassword ? '' : 'none';
   $('sPwSet').style.display = student.isDefaultPassword ? 'none' : '';

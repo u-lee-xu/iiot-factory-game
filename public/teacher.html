@@ -34,6 +34,8 @@ main { max-width: 1400px; margin: 0 auto; padding: 24px; }
 .table-wrap { overflow-x: auto; border: 1px solid #e2e2e3; background: #ffffff; }
 table { width: 100%; border-collapse: collapse; font-size: 17px; }
 thead th { background: #f6f6f7; color: #6b7280; font-weight: normal; font-size: 19px; padding: 10px 14px; text-align: left; border-bottom: 1px solid #e2e2e3; white-space: nowrap; }
+tr.class-group td { background: #eef2ff; color: #3451b2; font-weight: 600; font-size: 15px; padding: 8px 14px; border-top: 1px solid #dfe5f5; }
+tr.class-group .class-count { color: #6b7280; font-weight: normal; font-size: 13px; margin-left: 8px; }
 tbody td { padding: 10px 14px; border-bottom: 1px solid #e5e7eb; vertical-align: middle; }
 tbody tr:hover { background: #f8f8f9; }
 tbody tr:last-child td { border-bottom: none; }
@@ -246,11 +248,10 @@ tbody tr:last-child td { border-bottom: none; }
 <div class="modal-overlay" id="importModal">
   <div class="modal-box">
     <h3>📤 CSV 批量导入学生</h3>
-    <p style="color:#6b7280;font-size:15px;margin-bottom:12px">格式：第一行为表头（name 或 姓名），后续每行一个学生。示例：</p>
-    <pre style="background:#000;border:1px solid #e2e2e3;padding:10px;font-size:13px;color:#6b7280;overflow:auto">name
-张三
-李四
-王五</pre>
+    <p style="color:#6b7280;font-size:15px;margin-bottom:12px">格式：第一行为表头，至少包含“姓名/name”，可选“学号/班级”。示例：</p>
+    <pre style="background:#000;border:1px solid #e2e2e3;padding:10px;font-size:13px;color:#6b7280;overflow:auto">姓名,学号,班级
+柏亚伟,2523052101,机电25D1
+张三,,</pre>
     <textarea id="csvInput" placeholder="粘贴 CSV 内容..."></textarea>
     <div class="modal-actions">
       <button class="btn" onclick="closeImportModal()">取消</button>
@@ -264,9 +265,9 @@ tbody tr:last-child td { border-bottom: none; }
 <script>
 const API = window.location.origin + '/api';
 let allStudents = [];
-let sortKey = 'name';
+let sortKey = 'sid';
 let sortAsc = true;
-const DEFAULT_ASC = { name: true, xp: false, pct: false, login: false };
+const DEFAULT_ASC = { name: true, sid: true, xp: false, pct: false, login: false };
 
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -358,42 +359,80 @@ function toggleDashboard() {
 }
 
 // ===== 学生列表 =====
+function studentIdCompare(a, b) {
+  const ai = String(a.studentId || '').trim();
+  const bi = String(b.studentId || '').trim();
+  if (ai && bi) return ai.localeCompare(bi, 'en', { numeric: true });
+  if (ai) return -1;
+  if (bi) return 1;
+  return String(a.name || '').localeCompare(String(b.name || ''), 'zh');
+}
+function compareStudents(a, b) {
+  let d = 0;
+  if (sortKey === 'name') {
+    d = String(a.name || '').localeCompare(String(b.name || ''), 'zh');
+  } else if (sortKey === 'sid') {
+    d = studentIdCompare(a, b);
+  } else {
+    let va, vb;
+    if (sortKey === 'xp') { va = studentStats(a).xp; vb = studentStats(b).xp; }
+    else if (sortKey === 'pct') { va = studentStats(a).pct; vb = studentStats(b).pct; }
+    else { va = a.loginCount || 0; vb = b.loginCount || 0; }
+    d = va - vb;
+  }
+  if (d === 0 && sortKey !== 'sid') d = studentIdCompare(a, b);
+  return sortAsc ? d : -d;
+}
+function groupStudents(list) {
+  const map = new Map();
+  list.forEach((s) => {
+    const cls = String(s.className || '').trim() || '未分班';
+    if (!map.has(cls)) map.set(cls, []);
+    map.get(cls).push(s);
+  });
+  const groups = Array.from(map.entries()).map(([name, rows]) => ({ name, rows }));
+  groups.forEach((g) => g.rows.sort(compareStudents));
+  groups.sort((a, b) => {
+    if (a.name === '未分班') return 1;
+    if (b.name === '未分班') return -1;
+    return a.name.localeCompare(b.name, 'zh');
+  });
+  return groups;
+}
 function renderTable() {
   const container = $('tableContainer');
-  const sorted = [...allStudents].sort((a,b)=>{
-    if(sortKey==='name'){ const d=a.name.localeCompare(b.name,'zh'); return sortAsc? d : -d; }
-    let va,vb;
-    if(sortKey==='xp'){ va=studentStats(a).xp; vb=studentStats(b).xp; }
-    else if(sortKey==='pct'){ va=studentStats(a).pct; vb=studentStats(b).pct; }
-    else { va=a.loginCount||0; vb=b.loginCount||0; }
-    const d=va-vb;
-    return sortAsc? d : -d;
-  });
+  const groups = groupStudents(allStudents);
   const arrow=(k)=> sortKey===k ? (sortAsc?' ▲':' ▼') : '';
   const head=(k,label)=>'<th class="sortable" data-sort="'+k+'" title="点击排序">'+label+arrow(k)+'</th>';
   let html='<table><thead><tr>'+
-    head('name','姓名')+'<th>密码</th><th>等级</th>'+
+    head('name','姓名')+head('sid','学号')+'<th>密码</th><th>等级</th>'+
     head('xp','XP')+head('pct','完成度')+head('login','登录')+
     '<th>操作</th></tr></thead><tbody>';
-  sorted.forEach(s=>{
-    const st=studentStats(s);
-    const rank=rankForXP(st.xp);
-    const pct=st.pct;
-    const barCls= pct>=80?'high': pct>=40?'mid':'';
-    const pwDisplay = s.hasPassword
-      ? '<span title="已设置个人密码" style="color:#16a34a;cursor:help">🔒</span>'
-      : '<span title="初始密码 123456" style="color:#b45309;cursor:help">初始</span>';
-    html+='<tr>'+
-      '<td>'+esc(s.name)+'</td>'+
-      '<td>'+pwDisplay+'</td>'+
-      '<td class="'+rank.cls+'">'+rank.name+'</td>'+
-      '<td style="color:#16a34a">'+st.xp+'</td>'+
-      '<td><div class="progress-mini"><div class="bar '+barCls+'" style="width:'+pct+'%"></div></div>'+pct+'%</td>'+
-      '<td style="color:#b45309" title="最近登录：'+(s.lastLoginDate||'—')+' · 连续 '+(s.loginStreak||0)+' 天">'+(s.loginCount||0)+' 次</td>'+
-      '<td>'+
-        '<button class="detail-btn" onclick="openDetail(\''+encodeURIComponent(s.name)+'\')">详情</button> '+
-        '<button class="delete-btn" onclick="deleteStudent(\''+encodeURIComponent(s.name)+'\')">删除</button>'+
-      '</td></tr>';
+  groups.forEach((g) => {
+    html += '<tr class="class-group"><td colspan="8">'+esc(g.name)+
+      '<span class="class-count">'+g.rows.length+' 人</span></td></tr>';
+    g.rows.forEach(s=>{
+      const st=studentStats(s);
+      const rank=rankForXP(st.xp);
+      const pct=st.pct;
+      const barCls= pct>=80?'high': pct>=40?'mid':'';
+      const sidDisplay = s.studentId ? esc(s.studentId) : '<span style="color:#9ca3af">—</span>';
+      const pwDisplay = s.hasPassword
+        ? '<span title="已设置个人密码" style="color:#16a34a;cursor:help">🔒</span>'
+        : '<span title="初始密码 123456" style="color:#b45309;cursor:help">初始</span>';
+      html+='<tr>'+
+        '<td>'+esc(s.name)+'</td>'+
+        '<td>'+sidDisplay+'</td>'+
+        '<td>'+pwDisplay+'</td>'+
+        '<td class="'+rank.cls+'">'+rank.name+'</td>'+
+        '<td style="color:#16a34a">'+st.xp+'</td>'+
+        '<td><div class="progress-mini"><div class="bar '+barCls+'" style="width:'+pct+'%"></div></div>'+pct+'%</td>'+
+        '<td style="color:#b45309" title="最近登录：'+(s.lastLoginDate||'—')+' · 连续 '+(s.loginStreak||0)+' 天">'+(s.loginCount||0)+' 次</td>'+
+        '<td>'+
+          '<button class="detail-btn" onclick="openDetail(\''+encodeURIComponent(s.name)+'\')">详情</button> '+
+          '<button class="delete-btn" onclick="deleteStudent(\''+encodeURIComponent(s.name)+'\')">删除</button>'+
+        '</td></tr>';
+    });
   });
   html+='</tbody></table>';
   container.innerHTML=html;
@@ -414,6 +453,7 @@ async function addStudents(){
   $('namesInput').value='';
   const parts=[];
   if(data.added&&data.added.length) parts.push('新增 '+data.added.length+' 人：'+data.added.join('、'));
+  if(data.updated&&data.updated.length) parts.push('更新 '+data.updated.length+' 人');
   if(data.exists&&data.exists.length) parts.push('已存在 '+data.exists.length+' 人');
   if(data.errors&&data.errors.length) parts.push('错误 '+data.errors.length+' 个');
   $('batchResult').textContent=parts.join(' | ');
@@ -462,6 +502,7 @@ async function submitImport(){
   closeImportModal();
   const parts=[];
   if(data.added&&data.added.length) parts.push('新增 '+data.added.length+' 人');
+  if(data.updated&&data.updated.length) parts.push('更新 '+data.updated.length+' 人');
   if(data.exists&&data.exists.length) parts.push('已存在 '+data.exists.length+' 人');
   if(data.errors&&data.errors.length) parts.push('错误 '+data.errors.length+' 个');
   showToast(parts.join(' | '), data.errors?.length ? 'error' : 'success');

@@ -203,6 +203,8 @@ async function init() {
   db.exec(`CREATE TABLE IF NOT EXISTS students (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT UNIQUE NOT NULL,
+    student_id TEXT,
+    class_name TEXT,
     password TEXT DEFAULT '',
     check_data TEXT DEFAULT '{}',
     stars_data TEXT DEFAULT '{}',
@@ -319,6 +321,10 @@ async function init() {
   if (!hasCol('login_ach_notified')) db.exec("ALTER TABLE students ADD COLUMN login_ach_notified TEXT DEFAULT '{}'");
   if (!hasCol('password_changed_at')) db.exec("ALTER TABLE students ADD COLUMN password_changed_at TEXT");
   if (!hasCol('must_change_password')) db.exec("ALTER TABLE students ADD COLUMN must_change_password INTEGER DEFAULT 1");
+  if (!hasCol('student_id')) db.exec("ALTER TABLE students ADD COLUMN student_id TEXT");
+  if (!hasCol('class_name')) db.exec("ALTER TABLE students ADD COLUMN class_name TEXT");
+  // 学号唯一（NULL 不参与，老账号不受影响）
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id ON students(student_id) WHERE student_id IS NOT NULL");
 
   // 迁移教师表
   const teacherInfo = db.exec('PRAGMA table_info(teacher)');
@@ -341,16 +347,64 @@ function findStudent(name) {
   return queryOne('SELECT * FROM students WHERE name = ?', [name]);
 }
 
-async function createStudent(name) {
+function findStudentByStudentId(studentId) {
+  return queryOne('SELECT * FROM students WHERE student_id = ?', [studentId]);
+}
+
+async function createStudent(name, opts) {
+  const o = opts || {};
+  const studentId = o.studentId ? String(o.studentId).trim() : null;
+  const className = o.className ? String(o.className).trim() : null;
+  // 新账号默认密码 123456，默认不强制改密（教师分组功能的约定）
+  const mustChange = o.mustChangePassword ? 1 : 0;
   try {
     const hashed = await hashPassword(DEFAULT_PASSWORD);
-    exec('INSERT INTO students (name, password, must_change_password) VALUES (?, ?, 1)', [name, hashed]);
+    exec('INSERT INTO students (name, password, student_id, class_name, must_change_password) VALUES (?, ?, ?, ?, ?)',
+      [name, hashed, studentId, className, mustChange]);
     save();
     return findStudent(name);
   } catch (e) {
     if (e.message && e.message.includes('UNIQUE')) return null;
     throw e;
   }
+}
+
+// 补学号/班级：已存在且原值为空时填写；非空且不同则返回冲突，不静默覆盖
+function updateStudentRoster(name, patch) {
+  const s = findStudent(name);
+  if (!s) return { ok: false, error: '学生不存在' };
+  const p = patch || {};
+  const hasSid = Object.prototype.hasOwnProperty.call(p, 'studentId');
+  const hasCls = Object.prototype.hasOwnProperty.call(p, 'className');
+  const studentId = hasSid ? String(p.studentId || '').trim() : '';
+  const className = hasCls ? String(p.className || '').trim() : '';
+  const conflicts = [];
+
+  if (studentId) {
+    if (s.student_id && s.student_id !== studentId) conflicts.push('学号已存在且与当前值不同');
+    const other = findStudentByStudentId(studentId);
+    if (other && other.name !== name) conflicts.push('学号已被其他学生占用');
+  }
+  if (className) {
+    if (s.class_name && s.class_name !== className) conflicts.push('班级已存在且与当前值不同');
+  }
+  if (conflicts.length) return { ok: false, conflicts };
+
+  const fields = [];
+  const params = [];
+  if (studentId && studentId !== s.student_id) {
+    fields.push('student_id = ?');
+    params.push(studentId);
+  }
+  if (className && className !== s.class_name) {
+    fields.push('class_name = ?');
+    params.push(className);
+  }
+  if (!fields.length) return { ok: true, changed: false, student: s };
+  params.push(name);
+  exec(`UPDATE students SET ${fields.join(', ')} WHERE name = ?`, params);
+  save();
+  return { ok: true, changed: true, student: findStudent(name) };
 }
 
 function deleteStudent(name) {
@@ -365,7 +419,7 @@ function deleteStudent(name) {
 }
 
 function listStudents() {
-  return queryAll('SELECT id, name, password, check_data, stars_data, achievements, level_finish_times, created_at, login_count, last_login_date, login_streak, password_changed_at, must_change_password FROM students ORDER BY name');
+  return queryAll('SELECT id, name, student_id, class_name, password, check_data, stars_data, achievements, level_finish_times, created_at, login_count, last_login_date, login_streak, password_changed_at, must_change_password FROM students ORDER BY name');
 }
 
 function updateStudentData(name, checkData, starsData) {
@@ -1171,6 +1225,7 @@ function getPageViewDaily(days) {
 module.exports = {
   init, save, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
+  findStudentByStudentId, updateStudentRoster,
   updateStudentData, updateStudentStars, updateStudentMeta, updateStudentPassword, resetStudent,
   getTeacherPassword, checkTeacherMustChangePassword, setTeacherPassword,
   createSession, validateSession, cleanupExpiredSessions, invalidateStudentSessions, updateSessionActivity,
