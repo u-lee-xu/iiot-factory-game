@@ -418,7 +418,7 @@ async function loginTeacher() {
     if (data.mustChangePassword) {
       showPasswordModal('teacher', 'teacher', data.token);
     } else {
-      window.location.href = 'teacher.html';
+      window.location.href = '/textbook/admin';
     }
   } catch (e) {
     showError('网络错误，请检查服务是否启动');
@@ -482,7 +482,7 @@ async function submitPasswordChange() {
     }
     $('pwModal').classList.remove('show');
     if (role === 'teacher') {
-      window.location.href = 'teacher.html';
+      window.location.href = '/textbook/admin';
     } else {
       window.location.href = 'map_proto.html';
     }
@@ -519,6 +519,19 @@ $('confirmPw').addEventListener('keydown', e => { if (e.key === 'Enter') submitP
 
 const savedName = sessionStorage.getItem('name');
 if (savedName) $('nameInput').value = savedName;
+
+// 教材站导航「教师后台」带 ?teacher=1 进来：直接切到教师登录，省得再点一次
+try {
+  const q = new URLSearchParams(location.search);
+  if (q.get('teacher') === '1' || location.hash === '#teacher') {
+    showTeacherLogin();
+    var ni = $('nameInput');
+    if (ni && !ni.value) ni.value = 'teacher';      // 教师账号固定是 teacher，省得学生去猜
+    var nf = ni && (ni.closest('label') || ni.parentElement || ni);
+    if (nf) nf.style.display = 'none';
+    $('pwInput').focus();
+  }
+} catch (e) {}
 </script>
 <script src="/js/achievements-meta.js"></script>
 </body>
