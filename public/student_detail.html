@@ -127,7 +127,7 @@ h2.sec::before { content: ''; display: inline-block; width: 4px; height: 18px; b
 </head>
 <body>
 <header class="header">
-  <button class="back" onclick="location.href='teacher.html'">← 返回列表</button>
+  <button class="back" onclick="location.href='/textbook/admin'">← 返回列表</button>
   <div class="t">学生详情 · <b id="hName">—</b></div>
   <div class="sp"></div>
   <button class="logout-btn" onclick="logout()">退出</button>
@@ -497,7 +497,7 @@ $('btnReset').onclick=resetProgress;
   const token=getToken();
   const role=sessionStorage.getItem('role');
   if(!token || role!=='teacher'){ location.href='index.html'; return; }
-  if(!NAME){ location.href='teacher.html'; return; }
+  if(!NAME){ location.href='/textbook/admin'; return; }
   loadStudent();
 })();
 </script>
