@@ -429,13 +429,21 @@ function renderTable() {
         '<td><div class="progress-mini"><div class="bar '+barCls+'" style="width:'+pct+'%"></div></div>'+pct+'%</td>'+
         '<td style="color:#b45309" title="最近登录：'+(s.lastLoginDate||'—')+' · 连续 '+(s.loginStreak||0)+' 天">'+(s.loginCount||0)+' 次</td>'+
         '<td>'+
-          '<button class="detail-btn" onclick="openDetail(\''+encodeURIComponent(s.name)+'\')">详情</button> '+
-          '<button class="delete-btn" onclick="deleteStudent(\''+encodeURIComponent(s.name)+'\')">删除</button>'+
+          '<button class="detail-btn" data-name="'+esc(s.name)+'" data-action="detail">详情</button> '+
+          '<button class="delete-btn" data-name="'+esc(s.name)+'" data-action="delete">删除</button>'+
         '</td></tr>';
     });
   });
   html+='</tbody></table>';
   container.innerHTML=html;
+  // 不用内联 onclick 拼 JS 字符串；data-name 已做 HTML 属性转义
+  container.querySelectorAll('button[data-action]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const name = btn.getAttribute('data-name') || '';
+      if (btn.dataset.action === 'detail') openDetail(encodeURIComponent(name));
+      else if (btn.dataset.action === 'delete') deleteStudent(encodeURIComponent(name));
+    });
+  });
   container.querySelectorAll('th.sortable').forEach(th=>{
     th.onclick=()=>{ const k=th.dataset.sort; if(sortKey===k){ sortAsc=!sortAsc; } else { sortKey=k; sortAsc=!!DEFAULT_ASC[k]; } renderTable(); };
   });

@@ -5,6 +5,50 @@ const { requireAuth, requireTeacher } = require('../auth');
 
 router.use(requireAuth, requireTeacher);
 
+const MAX_BATCH = 200;
+const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
+// RFC4180 风格 CSV：支持引号包裹的逗号、换行、双引号转义
+function parseCsvRows(text) {
+  const s = String(text || '').replace(/^\uFEFF/, '');
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (s[i + 1] === '"') { field += '"'; i++; }
+        else inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      if (field.length === 0) inQuotes = true;
+      else field += ch;
+    } else if (ch === ',') {
+      row.push(field); field = '';
+    } else if (ch === '\n') {
+      row.push(field); rows.push(row); row = []; field = '';
+    } else if (ch === '\r') {
+      // CRLF：忽略 \r，由 \n 收行
+    } else {
+      field += ch;
+    }
+  }
+  if (inQuotes) return { error: 'CSV 引号未闭合' };
+  if (field.length || row.length) { row.push(field); rows.push(row); }
+  return { rows };
+}
+
+// CSV/Excel 公式注入中和：危险前缀加单引号
+function csvCell(v) {
+  let s = String(v == null ? '' : v);
+  if (FORMULA_PREFIX_RE.test(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+
 // ===== 学生管理 =====
 router.get('/students', async (req, res) => {
   const { getContent } = require('./game');
@@ -60,6 +104,7 @@ function validateStudentItem(raw) {
   const rowLabel = raw && raw._row ? `第 ${raw._row} 行` : (name || '未知');
   if (!name) return { error: `${rowLabel}：姓名为空` };
   if (name.length > 20) return { error: `${rowLabel}：${name} 姓名过长（最多 20 字）` };
+  if (FORMULA_PREFIX_RE.test(name)) return { error: `${rowLabel}：${name} 姓名不能以 = + - @ 等公式字符开头` };
   if (studentId && !STUDENT_ID_RE.test(studentId)) return { error: `${rowLabel}：${name} 学号需为 6–20 位数字` };
   if (className.length > 32) return { error: `${rowLabel}：${name} 班级过长（最多 32 字）` };
   return { name, studentId, className, rowLabel };
@@ -122,6 +167,9 @@ router.post('/students', async (req, res) => {
   if (!items || !items.length) {
     return res.status(400).json({ ok: false, error: '请提供学生姓名列表' });
   }
+  if (items.length > MAX_BATCH) {
+    return res.status(400).json({ ok: false, error: `单次最多 ${MAX_BATCH} 条` });
+  }
   const results = emptyStudentResults();
   await upsertStudentItems(items, results);
   res.json({ ok: true, ...results });
@@ -134,12 +182,16 @@ router.post('/students/import', async (req, res) => {
     return res.status(400).json({ ok: false, error: '请提供 CSV 内容' });
   }
 
-  const lines = csv.trim().split(/\r?\n/);
-  if (lines.length < 2) {
+  const parsed = parseCsvRows(csv);
+  if (parsed.error) {
+    return res.status(400).json({ ok: false, error: parsed.error });
+  }
+  const rows = parsed.rows || [];
+  if (rows.length < 2) {
     return res.status(400).json({ ok: false, error: 'CSV 至少需要表头 + 1 行数据' });
   }
 
-  const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
+  const headers = rows[0].map(h => String(h || '').trim().toLowerCase());
   const findIdx = (...keys) => headers.findIndex(h => keys.includes(h));
   const nameIdx = findIdx('姓名', 'name');
   const studentIdIdx = findIdx('学号', 'student_id', 'studentid');
@@ -148,16 +200,18 @@ router.post('/students/import', async (req, res) => {
     return res.status(400).json({ ok: false, error: 'CSV 表头需要“姓名”或“name”列' });
   }
 
-  const items = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(',').map(c => c.trim().replace(/^"|"$/g, ''));
-    items.push({
-      _row: i + 1,
-      name: cols[nameIdx] || '',
-      studentId: studentIdIdx >= 0 ? (cols[studentIdIdx] || '') : '',
-      className: classNameIdx >= 0 ? (cols[classNameIdx] || '') : ''
-    });
+  const dataRows = rows.slice(1)
+    .map((cols, i) => ({ cols, line: i + 2 }))
+    .filter(({ cols }) => cols.some(c => String(c || '').trim() !== ''));
+  if (dataRows.length > MAX_BATCH) {
+    return res.status(400).json({ ok: false, error: `单次最多 ${MAX_BATCH} 条` });
   }
+  const items = dataRows.map(({ cols, line }) => ({
+    _row: line,
+    name: cols[nameIdx] || '',
+    studentId: studentIdIdx >= 0 ? (cols[studentIdIdx] || '') : '',
+    className: classNameIdx >= 0 ? (cols[classNameIdx] || '') : ''
+  }));
   const results = emptyStudentResults();
   await upsertStudentItems(items, results);
   res.json({ ok: true, ...results });
@@ -438,7 +492,7 @@ router.get('/export/progress', async (req, res) => {
       s.login_count || 0,
       ...levelData
     ];
-    rows.push(row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
+    rows.push(row.map(csvCell).join(','));
   });
 
   const csv = rows.join('\n');
@@ -457,7 +511,7 @@ router.get('/export/audit', (req, res) => {
   const headers = ['ID', '姓名', '角色', 'IP', 'User-Agent', '成功', '时间'];
   const rows = [headers.join(',')];
   audit.forEach(r => {
-    rows.push([r.id, r.name, r.role, r.ip || '', `"${(r.user_agent || '').replace(/"/g, '""')}"`, r.success ? '是' : '否', r.created_at].join(','));
+    rows.push([r.id, r.name, r.role, r.ip || '', r.user_agent || '', r.success ? '是' : '否', r.created_at].map(csvCell).join(','));
   });
 
   const csv = rows.join('\n');

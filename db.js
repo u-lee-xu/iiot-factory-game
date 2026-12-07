@@ -323,6 +323,14 @@ async function init() {
   if (!hasCol('must_change_password')) db.exec("ALTER TABLE students ADD COLUMN must_change_password INTEGER DEFAULT 1");
   if (!hasCol('student_id')) db.exec("ALTER TABLE students ADD COLUMN student_id TEXT");
   if (!hasCol('class_name')) db.exec("ALTER TABLE students ADD COLUMN class_name TEXT");
+  // 空串学号归一为 NULL；重复非空学号先给出明确错误，不让 UNIQUE 直接抛
+  db.exec("UPDATE students SET student_id = NULL WHERE student_id IS NOT NULL AND TRIM(student_id) = ''");
+  const dupIdRes = db.exec("SELECT student_id FROM students WHERE student_id IS NOT NULL GROUP BY student_id HAVING COUNT(*) > 1");
+  const dupIds = dupIdRes.length ? dupIdRes[0].values.map(v => String(v[0])) : [];
+  if (dupIds.length) {
+    const shown = dupIds.slice(0, 20).join('、') + (dupIds.length > 20 ? ' 等' : '');
+    throw new Error('students.student_id 存在重复值：' + shown + '；请先清理后再启动');
+  }
   // 学号唯一（NULL 不参与，老账号不受影响）
   db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_students_student_id ON students(student_id) WHERE student_id IS NOT NULL");
 
@@ -364,7 +372,14 @@ async function createStudent(name, opts) {
     save();
     return findStudent(name);
   } catch (e) {
-    if (e.message && e.message.includes('UNIQUE')) return null;
+    if (e.message && e.message.includes('UNIQUE')) {
+      if (/students\.student_id/.test(e.message)) {
+        const err = new Error('学号已被其他学生占用');
+        err.code = 'STUDENT_ID_TAKEN';
+        throw err;
+      }
+      if (/students\.name/.test(e.message)) return null;
+    }
     throw e;
   }
 }
