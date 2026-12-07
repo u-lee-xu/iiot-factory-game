@@ -1,5 +1,6 @@
 const express = require('express');
 const path = require('path');
+const fs = require('fs');
 const helmet = require('helmet');
 const rateLimit = require('express-rate-limit');
 const db = require('./db');
@@ -81,6 +82,41 @@ app.use((req, res, next) => {
     return res.status(404).type('text/plain').send('Not Found');
   }
   next();
+});
+
+// ===== 星宇考核 / 教师后台：与数字教材分开 =====
+// 教材站只留 /textbook/；考核系统在 /xingyu/，教师后台在 /xingyu/teacher。
+// 旧地址保留 301，书签和 PPT 里的链接不会失效。
+// 数字教材自己的管理后台（学生名单、沙盒成绩、登录统计）
+app.get('/textbook/admin/login', (req, res) => res.sendFile(path.join(__dirname, 'public', 'teacher-login.html')));
+app.get('/textbook/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'teacher.html')));
+app.get('/textbook/admin/', (req, res) => res.redirect(301, '/textbook/admin'));
+app.get('/teacher', (req, res) => res.redirect(301, '/textbook/admin'));
+app.get('/teacher.html', (req, res) => res.redirect(301, '/textbook/admin'));
+// 星宇不是这套后台的主人，旧入口统一退回教材后台
+app.get('/xingyu/teacher', (req, res) => res.redirect(301, '/textbook/admin'));
+app.get('/xingyu/teacher/', (req, res) => res.redirect(301, '/textbook/admin'));
+app.get('/xingyu/teacher.html', (req, res) => res.redirect(301, '/textbook/admin'));
+app.get('/teacher/', (req, res) => res.redirect(301, '/textbook/admin'));
+app.use('/textbook/assessment', (req, res) => {
+  res.redirect(301, '/xingyu' + (req.url === '/' ? '/' : req.url));
+});
+app.use('/assessment', (req, res) => {
+  res.redirect(301, '/xingyu' + (req.url === '/' ? '/' : req.url));
+});
+
+// 无扩展名地址补 .html：/textbook/labs/all 这类书签和导航链接直接可打开
+// （VitePress 生成的是 all.html，Express 静态默认不会自动补扩展名）
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  if (req.path.indexOf('/textbook/') !== 0 && req.path.indexOf('/xingyu/') !== 0) return next();
+  if (path.extname(req.path)) return next();
+  const file = path.join(__dirname, 'public', req.path + '.html');
+  if (!file.startsWith(path.join(__dirname, 'public') + path.sep)) return next();
+  fs.access(file, fs.constants.R_OK, (err) => {
+    if (err) return next();
+    res.sendFile(file);
+  });
 });
 
 // 静态文件服务（禁用缓存，开发期刷新即生效）

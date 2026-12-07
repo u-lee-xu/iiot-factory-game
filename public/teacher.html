@@ -34,6 +34,8 @@ main { max-width: 1400px; margin: 0 auto; padding: 24px; }
 .table-wrap { overflow-x: auto; border: 1px solid #e2e2e3; background: #ffffff; }
 table { width: 100%; border-collapse: collapse; font-size: 17px; }
 thead th { background: #f6f6f7; color: #6b7280; font-weight: normal; font-size: 19px; padding: 10px 14px; text-align: left; border-bottom: 1px solid #e2e2e3; white-space: nowrap; }
+tr.class-group td { background: #eef2ff; color: #3451b2; font-weight: 600; font-size: 15px; padding: 8px 14px; border-top: 1px solid #dfe5f5; }
+tr.class-group .class-count { color: #6b7280; font-weight: normal; font-size: 13px; margin-left: 8px; }
 tbody td { padding: 10px 14px; border-bottom: 1px solid #e5e7eb; vertical-align: middle; }
 tbody tr:hover { background: #f8f8f9; }
 tbody tr:last-child td { border-bottom: none; }
@@ -164,11 +166,17 @@ tbody tr:last-child td { border-bottom: none; }
   <!-- 教材沙盒成绩 -->
   <section class="controls" style="margin-top:28px">
     <h2>
-      📚 沙盒成绩
+      <span id="labSectionTitle">📚 沙盒成绩</span>
+      <label style="font-size:15px;font-weight:normal;color:#374151">沙盒：
+        <select id="labSelect" onchange="setLabSel(this.value)" style="font-size:15px;padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#213547">
+          <option value="all">工网沙盒 all</option>
+          <option value="plc">软 PLC plc</option>
+        </select>
+      </label>
       <button class="btn" onclick="exportLabCsv()">📥 导出沙盒成绩 CSV</button>
       <button class="btn secondary" onclick="loadLabProgress()">🔄 刷新</button>
     </h2>
-    <div style="font-size:16px;color:#6b7280">教材网页沙盒 /textbook/labs/all 的完成情况，学生登录沙盒后自动同步。</div>
+    <div id="labSectionDesc" style="font-size:16px;color:#6b7280">教材网页沙盒 /textbook/labs/all 的完成情况，学生登录沙盒后自动同步。</div>
   </section>
   <section class="table-wrap" id="labTable">
     <div class="loading">加载中...</div>
@@ -177,11 +185,11 @@ tbody tr:last-child td { border-bottom: none; }
   <!-- 综合项目按题统计 -->
   <section class="controls" style="margin-top:28px">
     <h2>
-      📈 综合项目按题统计
+      <span id="assessStatsTitle">📈 综合项目按题统计</span>
       <button class="btn" onclick="exportAssessCsv()">📥 导出按题统计 CSV</button>
       <button class="btn secondary" onclick="loadAssessStats()">🔄 刷新</button>
     </h2>
-    <div style="font-size:16px;color:#6b7280">全班每道综合项目的提交数、通过率、平均分、提示档位和用时。分数由前端计算，仅作教学参考。</div>
+    <div id="assessStatsDesc" style="font-size:16px;color:#6b7280">全班每道综合项目的提交数、通过率、平均分、提示档位和用时。分数由前端计算，仅作教学参考。</div>
   </section>
   <section class="table-wrap" id="assessStats">
     <div class="loading">加载中...</div>
@@ -190,11 +198,11 @@ tbody tr:last-child td { border-bottom: none; }
   <!-- 综合项目评分点失败分布 -->
   <section class="controls" style="margin-top:28px">
     <h2>
-      🧩 评分点失败分布
+      <span id="assessCheckTitle">🧩 评分点失败分布</span>
       <button class="btn" onclick="exportAssessCheckCsv()">📥 导出评分点 CSV</button>
       <button class="btn secondary" onclick="loadAssessCheckStats()">🔄 刷新</button>
     </h2>
-    <div style="font-size:16px;color:#6b7280">每道综合项目里各评分点的累计失败次数与比例（按提交次数算，含重做），便于讲评时找准全班卡点。</div>
+    <div id="assessCheckDesc" style="font-size:16px;color:#6b7280">每道综合项目里各评分点的累计失败次数与比例（按提交次数算，含重做），便于讲评时找准全班卡点。</div>
   </section>
   <section class="table-wrap" id="assessChecks">
     <div class="loading">加载中...</div>
@@ -240,11 +248,10 @@ tbody tr:last-child td { border-bottom: none; }
 <div class="modal-overlay" id="importModal">
   <div class="modal-box">
     <h3>📤 CSV 批量导入学生</h3>
-    <p style="color:#6b7280;font-size:15px;margin-bottom:12px">格式：第一行为表头（name 或 姓名），后续每行一个学生。示例：</p>
-    <pre style="background:#000;border:1px solid #e2e2e3;padding:10px;font-size:13px;color:#6b7280;overflow:auto">name
-张三
-李四
-王五</pre>
+    <p style="color:#6b7280;font-size:15px;margin-bottom:12px">格式：第一行为表头，至少包含“姓名/name”，可选“学号/班级”。示例：</p>
+    <pre style="background:#000;border:1px solid #e2e2e3;padding:10px;font-size:13px;color:#6b7280;overflow:auto">姓名,学号,班级
+柏亚伟,2523052101,机电25D1
+张三,,</pre>
     <textarea id="csvInput" placeholder="粘贴 CSV 内容..."></textarea>
     <div class="modal-actions">
       <button class="btn" onclick="closeImportModal()">取消</button>
@@ -258,9 +265,9 @@ tbody tr:last-child td { border-bottom: none; }
 <script>
 const API = window.location.origin + '/api';
 let allStudents = [];
-let sortKey = 'name';
+let sortKey = 'sid';
 let sortAsc = true;
-const DEFAULT_ASC = { name: true, xp: false, pct: false, login: false };
+const DEFAULT_ASC = { name: true, sid: true, xp: false, pct: false, login: false };
 
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -352,45 +359,91 @@ function toggleDashboard() {
 }
 
 // ===== 学生列表 =====
+function studentIdCompare(a, b) {
+  const ai = String(a.studentId || '').trim();
+  const bi = String(b.studentId || '').trim();
+  if (ai && bi) return ai.localeCompare(bi, 'en', { numeric: true });
+  if (ai) return -1;
+  if (bi) return 1;
+  return String(a.name || '').localeCompare(String(b.name || ''), 'zh');
+}
+function compareStudents(a, b) {
+  let d = 0;
+  if (sortKey === 'name') {
+    d = String(a.name || '').localeCompare(String(b.name || ''), 'zh');
+  } else if (sortKey === 'sid') {
+    d = studentIdCompare(a, b);
+  } else {
+    let va, vb;
+    if (sortKey === 'xp') { va = studentStats(a).xp; vb = studentStats(b).xp; }
+    else if (sortKey === 'pct') { va = studentStats(a).pct; vb = studentStats(b).pct; }
+    else { va = a.loginCount || 0; vb = b.loginCount || 0; }
+    d = va - vb;
+  }
+  if (d === 0 && sortKey !== 'sid') d = studentIdCompare(a, b);
+  return sortAsc ? d : -d;
+}
+function groupStudents(list) {
+  const map = new Map();
+  list.forEach((s) => {
+    const cls = String(s.className || '').trim() || '未分班';
+    if (!map.has(cls)) map.set(cls, []);
+    map.get(cls).push(s);
+  });
+  const groups = Array.from(map.entries()).map(([name, rows]) => ({ name, rows }));
+  groups.forEach((g) => g.rows.sort(compareStudents));
+  groups.sort((a, b) => {
+    if (a.name === '未分班') return 1;
+    if (b.name === '未分班') return -1;
+    return a.name.localeCompare(b.name, 'zh');
+  });
+  return groups;
+}
 function renderTable() {
   const container = $('tableContainer');
-  const sorted = [...allStudents].sort((a,b)=>{
-    if(sortKey==='name'){ const d=a.name.localeCompare(b.name,'zh'); return sortAsc? d : -d; }
-    let va,vb;
-    if(sortKey==='xp'){ va=studentStats(a).xp; vb=studentStats(b).xp; }
-    else if(sortKey==='pct'){ va=studentStats(a).pct; vb=studentStats(b).pct; }
-    else { va=a.loginCount||0; vb=b.loginCount||0; }
-    const d=va-vb;
-    return sortAsc? d : -d;
-  });
+  const groups = groupStudents(allStudents);
   const arrow=(k)=> sortKey===k ? (sortAsc?' ▲':' ▼') : '';
   const head=(k,label)=>'<th class="sortable" data-sort="'+k+'" title="点击排序">'+label+arrow(k)+'</th>';
   let html='<table><thead><tr>'+
-    head('name','姓名')+'<th>密码</th><th>等级</th>'+
+    head('name','姓名')+head('sid','学号')+'<th>密码</th><th>等级</th>'+
     head('xp','XP')+head('pct','完成度')+head('login','登录')+
     '<th>操作</th></tr></thead><tbody>';
-  sorted.forEach(s=>{
-    const st=studentStats(s);
-    const rank=rankForXP(st.xp);
-    const pct=st.pct;
-    const barCls= pct>=80?'high': pct>=40?'mid':'';
-    const pwDisplay = s.hasPassword
-      ? '<span title="已设置个人密码" style="color:#16a34a;cursor:help">🔒</span>'
-      : '<span title="初始密码 123456" style="color:#b45309;cursor:help">初始</span>';
-    html+='<tr>'+
-      '<td>'+esc(s.name)+'</td>'+
-      '<td>'+pwDisplay+'</td>'+
-      '<td class="'+rank.cls+'">'+rank.name+'</td>'+
-      '<td style="color:#16a34a">'+st.xp+'</td>'+
-      '<td><div class="progress-mini"><div class="bar '+barCls+'" style="width:'+pct+'%"></div></div>'+pct+'%</td>'+
-      '<td style="color:#b45309" title="最近登录：'+(s.lastLoginDate||'—')+' · 连续 '+(s.loginStreak||0)+' 天">'+(s.loginCount||0)+' 次</td>'+
-      '<td>'+
-        '<button class="detail-btn" onclick="openDetail(\''+encodeURIComponent(s.name)+'\')">详情</button> '+
-        '<button class="delete-btn" onclick="deleteStudent(\''+encodeURIComponent(s.name)+'\')">删除</button>'+
-      '</td></tr>';
+  groups.forEach((g) => {
+    html += '<tr class="class-group"><td colspan="8">'+esc(g.name)+
+      '<span class="class-count">'+g.rows.length+' 人</span></td></tr>';
+    g.rows.forEach(s=>{
+      const st=studentStats(s);
+      const rank=rankForXP(st.xp);
+      const pct=st.pct;
+      const barCls= pct>=80?'high': pct>=40?'mid':'';
+      const sidDisplay = s.studentId ? esc(s.studentId) : '<span style="color:#9ca3af">—</span>';
+      const pwDisplay = s.hasPassword
+        ? '<span title="已设置个人密码" style="color:#16a34a;cursor:help">🔒</span>'
+        : '<span title="初始密码 123456" style="color:#b45309;cursor:help">初始</span>';
+      html+='<tr>'+
+        '<td>'+esc(s.name)+'</td>'+
+        '<td>'+sidDisplay+'</td>'+
+        '<td>'+pwDisplay+'</td>'+
+        '<td class="'+rank.cls+'">'+rank.name+'</td>'+
+        '<td style="color:#16a34a">'+st.xp+'</td>'+
+        '<td><div class="progress-mini"><div class="bar '+barCls+'" style="width:'+pct+'%"></div></div>'+pct+'%</td>'+
+        '<td style="color:#b45309" title="最近登录：'+(s.lastLoginDate||'—')+' · 连续 '+(s.loginStreak||0)+' 天">'+(s.loginCount||0)+' 次</td>'+
+        '<td>'+
+          '<button class="detail-btn" data-name="'+esc(s.name)+'" data-action="detail">详情</button> '+
+          '<button class="delete-btn" data-name="'+esc(s.name)+'" data-action="delete">删除</button>'+
+        '</td></tr>';
+    });
   });
   html+='</tbody></table>';
   container.innerHTML=html;
+  // 不用内联 onclick 拼 JS 字符串；data-name 已做 HTML 属性转义
+  container.querySelectorAll('button[data-action]').forEach(btn=>{
+    btn.addEventListener('click', ()=>{
+      const name = btn.getAttribute('data-name') || '';
+      if (btn.dataset.action === 'detail') openDetail(encodeURIComponent(name));
+      else if (btn.dataset.action === 'delete') deleteStudent(encodeURIComponent(name));
+    });
+  });
   container.querySelectorAll('th.sortable').forEach(th=>{
     th.onclick=()=>{ const k=th.dataset.sort; if(sortKey===k){ sortAsc=!sortAsc; } else { sortKey=k; sortAsc=!!DEFAULT_ASC[k]; } renderTable(); };
   });
@@ -408,6 +461,7 @@ async function addStudents(){
   $('namesInput').value='';
   const parts=[];
   if(data.added&&data.added.length) parts.push('新增 '+data.added.length+' 人：'+data.added.join('、'));
+  if(data.updated&&data.updated.length) parts.push('更新 '+data.updated.length+' 人');
   if(data.exists&&data.exists.length) parts.push('已存在 '+data.exists.length+' 人');
   if(data.errors&&data.errors.length) parts.push('错误 '+data.errors.length+' 个');
   $('batchResult').textContent=parts.join(' | ');
@@ -456,6 +510,7 @@ async function submitImport(){
   closeImportModal();
   const parts=[];
   if(data.added&&data.added.length) parts.push('新增 '+data.added.length+' 人');
+  if(data.updated&&data.updated.length) parts.push('更新 '+data.updated.length+' 人');
   if(data.exists&&data.exists.length) parts.push('已存在 '+data.exists.length+' 人');
   if(data.errors&&data.errors.length) parts.push('错误 '+data.errors.length+' 个');
   showToast(parts.join(' | '), data.errors?.length ? 'error' : 'success');
@@ -463,12 +518,41 @@ async function submitImport(){
 }
 
 // ===== 教材沙盒成绩 =====
+const LAB_SEL_KEY = 'teacherLabSel';
+function labSel() {
+  return localStorage.getItem(LAB_SEL_KEY) === 'plc' ? 'plc' : 'all';
+}
+function updateLabTexts() {
+  const lab = labSel();
+  const isPlc = lab === 'plc';
+  const sel = $('labSelect');
+  if (sel) sel.value = lab;
+  if ($('labSectionTitle')) $('labSectionTitle').textContent = isPlc ? '📚 软 PLC 任务成绩' : '📚 沙盒成绩';
+  if ($('labSectionDesc')) $('labSectionDesc').textContent = isPlc
+    ? '软 PLC /textbook/labs/plc 的任务完成与得分，分数由服务端按判分项重算。'
+    : '教材网页沙盒 /textbook/labs/all 的完成情况，学生登录沙盒后自动同步。';
+  if ($('assessStatsTitle')) $('assessStatsTitle').textContent = isPlc ? '📈 PLC 任务按题统计' : '📈 综合项目按题统计';
+  if ($('assessStatsDesc')) $('assessStatsDesc').textContent = isPlc
+    ? '全班每道 PLC 任务的提交数、通过率、平均分和满分；0 分计入平均分。'
+    : '全班每道综合项目的提交数、通过率、平均分、提示档位和用时。分数由前端计算，仅作教学参考。';
+  if ($('assessCheckTitle')) $('assessCheckTitle').textContent = isPlc ? '🧩 PLC 评分点失败分布' : '🧩 评分点失败分布';
+  if ($('assessCheckDesc')) $('assessCheckDesc').textContent = isPlc
+    ? '每道 PLC 任务里各评分点的累计失败次数与比例（按提交次数算，含重做）。'
+    : '每道综合项目里各评分点的累计失败次数与比例（按提交次数算，含重做），便于讲评时找准全班卡点。';
+}
+function setLabSel(v) {
+  localStorage.setItem(LAB_SEL_KEY, v === 'plc' ? 'plc' : 'all');
+  updateLabTexts();
+  loadLabProgress().catch(function (e) { console.error('loadLabProgress', e); });
+  loadAssessStats().catch(function (e) { console.error('loadAssessStats', e); });
+  loadAssessCheckStats().catch(function (e) { console.error('loadAssessCheckStats', e); });
+}
 function parseTime(v) {
   if (v == null || v === '') return 0;
   if (/^\d+$/.test(String(v))) return Number(v);            // 客户端存的是毫秒时间戳
   return new Date(String(v).replace(' ', 'T')).getTime() || 0;
 }
-function labAssessCell(r) {
+function labAssessCell(r, plc) {
   const items = r.assessItems || [];
   if (!items.length) return '<span style="color:#6b7280">—</span>';
   const parts = items.map((i) => {
@@ -484,8 +568,11 @@ function labAssessCell(r) {
   const html = '<div style="line-height:1.6">' + parts + '</div>';
   const hasAny = items.some((i) => i.score != null);
   if (!hasAny) return html;
-  return html + '<div style="color:#6b7280;font-size:11px">通过 ' + (r.assessPassed || 0) + '/' + (r.assessTotal || 0) +
-    '　合计 ' + (r.assessSum || 0) + '/' + (r.assessMax || 0) + '</div>';
+  const passLine = '通过 ' + (r.assessPassed || 0) + '/' + (r.assessTotal || 0);
+  // PLC 的 assessMax 是全部任务满分，未作答时“合计 x/3000”会严重误导；
+  // 平均分已单独一列，这里只保留通过数。
+  return html + '<div style="color:#6b7280;font-size:11px">' + passLine +
+    (plc ? '' : '　合计 ' + (r.assessSum || 0) + '/' + (r.assessMax || 0)) + '</div>';
 }
 
 function fmtAssessMs(ms) {
@@ -497,7 +584,9 @@ function fmtAssessMs(ms) {
 async function loadAssessStats() {
   const box = $('assessStats');
   if (!box) return;
-  const d = await api('/lab/assess-stats?lab=all');
+  const lab = labSel();
+  const word = lab === 'plc' ? '任务' : '项目';
+  const d = await api('/lab/assess-stats?lab=' + lab);
   if (!d || !d.ok) {
     box.innerHTML = '<div class="empty">加载失败，请重新登录或刷新重试</div>';
     return;
@@ -505,10 +594,10 @@ async function loadAssessStats() {
   const items = (d.data && d.data.items) || [];
   const total = (d.data && d.data.totalStudents) || 0;
   if (!items.length) {
-    box.innerHTML = '<div class="empty">暂无综合项目数据</div>';
+    box.innerHTML = '<div class="empty">暂无' + (lab === 'plc' ? ' PLC 任务' : '综合项目') + '数据</div>';
     return;
   }
-  let html = '<table><thead><tr><th>项目</th><th>提交</th><th>通过率</th><th>平均分</th><th>平均提示</th><th>平均用时</th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>' + word + '</th><th>提交</th><th>通过率</th><th>平均分</th><th>平均提示</th><th>平均用时</th></tr></thead><tbody>';
   items.forEach((i) => {
     const rate = i.submitted ? i.passed + '/' + i.submitted + '（' + i.passRate + '%）' : '—';
     const score = i.avgScore == null ? '—' : i.avgScore + ' / ' + i.max;
@@ -529,7 +618,9 @@ async function loadAssessStats() {
 async function loadAssessCheckStats() {
   const box = $('assessChecks');
   if (!box) return;
-  const d = await api('/lab/assess-check-stats?lab=all');
+  const lab = labSel();
+  const word = lab === 'plc' ? '任务' : '项目';
+  const d = await api('/lab/assess-check-stats?lab=' + lab);
   if (!d || !d.ok) {
     box.innerHTML = '<div class="empty">加载失败，请重新登录或刷新重试</div>';
     return;
@@ -539,7 +630,7 @@ async function loadAssessCheckStats() {
     box.innerHTML = '<div class="empty">暂无评分点数据</div>';
     return;
   }
-  let html = '<table><thead><tr><th>项目</th><th>评分点</th><th>分值</th><th>作答</th><th>失败</th><th>失败率</th></tr></thead><tbody>';
+  let html = '<table><thead><tr><th>' + word + '</th><th>评分点</th><th>分值</th><th>作答</th><th>失败</th><th>失败率</th></tr></thead><tbody>';
   items.forEach((p) => {
     const rows = p.checks || [];
     if (!rows.length) {
@@ -565,7 +656,8 @@ async function loadAssessCheckStats() {
 }
 
 async function exportAssessCheckCsv() {
-  const res = await fetch(API + '/lab/assess-check-stats.csv?lab=all', {
+  const lab = labSel();
+  const res = await fetch(API + '/lab/assess-check-stats.csv?lab=' + lab, {
     headers: { 'Authorization': 'Bearer ' + getToken() }
   });
   if (!res.ok) { showToast('导出失败，请重新登录', 'error'); return; }
@@ -573,7 +665,7 @@ async function exportAssessCheckCsv() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'assess-check-stats-' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.download = 'assess-check-stats-' + lab + '-' + new Date().toISOString().slice(0, 10) + '.csv';
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -581,7 +673,8 @@ async function exportAssessCheckCsv() {
 }
 
 async function exportAssessCsv() {
-  const res = await fetch(API + '/lab/assess-stats.csv?lab=all', {
+  const lab = labSel();
+  const res = await fetch(API + '/lab/assess-stats.csv?lab=' + lab, {
     headers: { 'Authorization': 'Bearer ' + getToken() }
   });
   if (!res.ok) { showToast('导出失败，请重新登录', 'error'); return; }
@@ -589,7 +682,7 @@ async function exportAssessCsv() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'assess-stats-' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.download = 'assess-stats-' + lab + '-' + new Date().toISOString().slice(0, 10) + '.csv';
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -607,32 +700,47 @@ function labDuration(r) {
 async function loadLabProgress() {
   const box = $('labTable');
   if (!box) return;
-  const data = await api('/lab/progress/all?lab=all');
+  const lab = labSel();
+  const isPlc = lab === 'plc';
+  const data = await api('/lab/progress/all?lab=' + lab);
   if (!data) return;
   const list = data.data || [];
   if (!list.length) {
     box.innerHTML = '<div class="empty">暂无学生。先在“学生管理”里添加学生。</div>';
     return;
   }
-  let html = '<table><thead><tr><th>姓名</th><th>完成</th><th>完成度</th><th>综合任务（分项）</th><th>用时</th><th>最近更新</th></tr></thead><tbody>';
+  let html = isPlc
+    ? '<table><thead><tr><th>姓名</th><th>完成数/总数</th><th>完成率</th><th>平均分</th><th>各题得分</th><th>最近更新</th></tr></thead><tbody>'
+    : '<table><thead><tr><th>姓名</th><th>完成</th><th>完成度</th><th>综合任务（分项）</th><th>用时</th><th>最近更新</th></tr></thead><tbody>';
   list.forEach((r) => {
     const pct = r.total ? Math.round(r.doneCount / r.total * 100) : 0;
     const barCls = pct >= 80 ? 'high' : pct >= 40 ? 'mid' : '';
-    html += '<tr>' +
-      '<td>' + esc(r.name) + '</td>' +
+    const base = '<td>' + esc(r.name) + '</td>' +
       '<td style="color:#16a34a">' + (r.doneCount || 0) + ' / ' + (r.total || 0) + '</td>' +
-      '<td><div class="progress-mini"><div class="bar ' + barCls + '" style="width:' + pct + '%"></div></div>' + pct + '%</td>' +
-      '<td>' + labAssessCell(r) + '</td>' +
-      '<td>' + esc(labDuration(r)) + '</td>' +
-      '<td style="color:#6b7280">' + esc(r.updatedAt || '未开始') + '</td>' +
-      '</tr>';
+      '<td><div class="progress-mini"><div class="bar ' + barCls + '" style="width:' + pct + '%"></div></div>' + pct + '%</td>';
+    if (isPlc) {
+      const scored = (r.assessItems || []).filter((i) => i.score != null);
+      const avg = scored.length ? Math.round(scored.reduce((a, i) => a + i.score, 0) / scored.length) : null;
+      html += '<tr>' + base +
+        '<td>' + (avg == null ? '—' : avg + ' / 100') + '</td>' +
+        '<td>' + labAssessCell(r, true) + '</td>' +
+        '<td style="color:#6b7280">' + esc(r.updatedAt || '未开始') + '</td>' +
+        '</tr>';
+    } else {
+      html += '<tr>' + base +
+        '<td>' + labAssessCell(r) + '</td>' +
+        '<td>' + esc(labDuration(r)) + '</td>' +
+        '<td style="color:#6b7280">' + esc(r.updatedAt || '未开始') + '</td>' +
+        '</tr>';
+    }
   });
   html += '</tbody></table>';
   box.innerHTML = html;
 }
 
 async function exportLabCsv() {
-  const res = await fetch(API + '/lab/progress.csv?lab=all', {
+  const lab = labSel();
+  const res = await fetch(API + '/lab/progress.csv?lab=' + lab, {
     headers: { 'Authorization': 'Bearer ' + getToken() }
   });
   if (!res.ok) { showToast('导出失败，请重新登录', 'error'); return; }
@@ -640,7 +748,7 @@ async function exportLabCsv() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = 'lab-progress-' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.download = 'lab-progress-' + lab + '-' + new Date().toISOString().slice(0, 10) + '.csv';
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -791,6 +899,7 @@ function logout(){ sessionStorage.clear(); window.location.href='/textbook/admin
   const token=getToken();
   const role=sessionStorage.getItem('role');
   if(!token || role!=='teacher'){ window.location.href='/textbook/admin/login'; return; }
+  updateLabTexts();
   // 各区块独立加载：一个失败不影响其它区块
   loadLabProgress().catch(function (e) { console.error('loadLabProgress', e); });
   loadAssessStats().catch(function (e) { console.error('loadAssessStats', e); });

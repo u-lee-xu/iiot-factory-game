@@ -71,31 +71,80 @@ function getLabConfig(lab) {
     const hit = labCache.get(lab);
     if (hit && hit.stamp === stamp) return hit.val;
     const cfg = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const steps = Array.isArray(cfg.steps) ? cfg.steps : [];
+    const isPlc = lab === 'plc';
+    const steps = (Array.isArray(cfg.steps) && cfg.steps.length)
+      ? cfg.steps
+      : (isPlc && Array.isArray(cfg.tasks) ? cfg.tasks : []);
     const assess = new Map();
-    steps.forEach((s) => {
-      if (!s || !s.assessment) return;
-      const maxScore = (s.checks || []).reduce((a, c) => a + (Number(c.weight) || 0), 0) || 100;
-      const chapter = String(s.chapter || '');
-      // 分项显示用的短标签：章节号（1.9 / 2.9 / 5.7），没有章节号就用标题前几个字
-      const short = (chapter.split(/\s+/)[0] || String(s.title || s.id)).slice(0, 12);
-      const checks = (s.checks || []).map((ck) => ({
-        id: String(ck.id || ''),
-        label: String(ck.label || ck.id || ''),
-        weight: Number(ck.weight) || 0,
-        critical: !!ck.critical
-      })).filter((ck) => ck.id);
-      assess.set(String(s.id), {
-        passScore: Number(s.passScore) || 60,
-        maxScore,
-        hintMax: Math.max(1, (s.hints || []).length || 1),
-        label: short,
-        title: String(s.title || ''),
-        chapter,
-        checks
+    if (isPlc) {
+      // PLC：评分配置从 tasks[] 派生；steps[] 只负责 id/total
+      (Array.isArray(cfg.tasks) ? cfg.tasks : []).forEach((task) => {
+        if (!task || !task.id || !Array.isArray(task.checks) || !task.checks.length) {
+          if (task && task.id) console.warn('[lab] plc task skipped (no checks):', task.id);
+          return;
+        }
+        const seen = new Set();
+        const checks = [];
+        task.checks.forEach((ck) => {
+          if (!ck || !ck.id) return;
+          const id = String(ck.id);
+          if (seen.has(id)) return;
+          seen.add(id);
+          const weight = Number(ck.weight);
+          if (!Number.isFinite(weight) || weight <= 0 || Math.round(weight) !== weight) return;
+          checks.push({
+            id,
+            label: String(ck.label || ck.id),
+            weight,
+            critical: false
+          });
+        });
+        const maxScore = checks.reduce((a, c) => a + c.weight, 0);
+        if (!checks.length || checks.length > 10 || maxScore !== 100 || seen.size !== task.checks.length) {
+          console.warn('[lab] plc task skipped (invalid checks/weights):', task.id,
+            'checks=' + task.checks.length + ' sum=' + maxScore);
+          return;
+        }
+        assess.set(String(task.id), {
+          passScore: Number(task.passScore) || 100,
+          maxScore,
+          hintMax: Math.max(1, (task.hints || []).length || 1),
+          label: String(task.title || task.id).slice(0, 12),
+          title: String(task.title || ''),
+          chapter: '',
+          checks
+        });
       });
-    });
-    const val = { ids: new Set(steps.map((s) => String(s.id))), total: steps.length, assess };
+    } else {
+      steps.forEach((s) => {
+        if (!s || !s.assessment) return;
+        const maxScore = (s.checks || []).reduce((a, c) => a + (Number(c.weight) || 0), 0) || 100;
+        const chapter = String(s.chapter || '');
+        // 分项显示用的短标签：章节号（1.9 / 2.9 / 5.7），没有章节号就用标题前几个字
+        const short = (chapter.split(/\s+/)[0] || String(s.title || s.id)).slice(0, 12);
+        const checks = (s.checks || []).map((ck) => ({
+          id: String(ck.id || ''),
+          label: String(ck.label || ck.id || ''),
+          weight: Number(ck.weight) || 0,
+          critical: !!ck.critical
+        })).filter((ck) => ck.id);
+        assess.set(String(s.id), {
+          passScore: Number(s.passScore) || 60,
+          maxScore,
+          hintMax: Math.max(1, (s.hints || []).length || 1),
+          label: short,
+          title: String(s.title || ''),
+          chapter,
+          checks
+        });
+      });
+    }
+    const val = {
+      ids: new Set(steps.map((s) => String(s.id))),
+      total: steps.length,
+      assess,
+      plc: isPlc
+    };
     labCache.set(lab, { stamp, val });
     return val;
   } catch (e) {
@@ -331,16 +380,56 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   if (!labCfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
 
   // 只认服务端配置里的步骤 id；分母也用服务端步数，不信客户端 total
-  const rawMeta0 = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
-  const rawScores = rawMeta0.scores && typeof rawMeta0.scores === 'object' && !Array.isArray(rawMeta0.scores) ? rawMeta0.scores : {};
+  const rawMeta = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
+  const rawScores = rawMeta.scores && typeof rawMeta.scores === 'object' && !Array.isArray(rawMeta.scores) ? rawMeta.scores : {};
   const assessCfg = labCfg.assess || new Map();
+  const isPlc = lab === 'plc';
+
+  // PLC 成绩：只信 assessItems，按配置权重重算；客户端 scores 仅作兼容输入
+  let plcRecomputed = null;
+  if (isPlc) {
+    const rawItemsObj = rawMeta.assessItems && typeof rawMeta.assessItems === 'object' && !Array.isArray(rawMeta.assessItems) ? rawMeta.assessItems : null;
+    plcRecomputed = new Map();
+    if (rawItemsObj) {
+      Object.keys(rawItemsObj).slice(0, 30).forEach((id) => {
+        const ac = assessCfg.get(id);
+        if (!ac) return;
+        const rec = rawItemsObj[id];
+        if (!rec || typeof rec !== 'object' || Array.isArray(rec)) return;
+        const provided = new Map();
+        if (Array.isArray(rec.items)) {
+          rec.items.slice(0, 50).forEach((it) => {
+            if (!it || typeof it.id !== 'string' || provided.has(it.id)) return;
+            provided.set(it.id, it.ok === true);
+          });
+        }
+        // 覆盖该任务全部检查项；未提供的按失败计算
+        const items = ac.checks.map((ck) => ({ id: ck.id, ok: provided.get(ck.id) === true }));
+        const score = items.reduce((sum, it, idx) => sum + (it.ok ? ac.checks[idx].weight : 0), 0);
+        plcRecomputed.set(id, {
+          at: Number(rec.at) > 0 ? Number(rec.at) : Date.now(),
+          score: Math.min(ac.maxScore, Math.max(0, Math.round(score))),
+          items
+        });
+      });
+    }
+    const hasClientScores = Object.keys(rawScores).some((id) => assessCfg.has(id));
+    if (hasClientScores && !plcRecomputed.size) {
+      return res.status(400).json({ ok: false, error: 'PLC 成绩必须附带分项结果' });
+    }
+  }
+
+  // done 必须达到 passScore：PLC 用重算分，all 保持原有客户端分数规则
   const done = body.done && typeof body.done === 'object' && !Array.isArray(body.done) ? body.done : {};
   const cleanDone = {};
   Object.keys(done).forEach((k) => {
     if (!labCfg.ids.has(k) || !done[k]) return;
-    // 综合任务不能光靠 done 标记：必须服务端记录里分数达到及格线
     const ac = assessCfg.get(k);
-    if (ac) {
+    if (isPlc) {
+      if (!ac) return;
+      const rec = plcRecomputed.get(k);
+      if (!rec || rec.score < ac.passScore) return;
+    } else if (ac) {
       const sc = Number(rawScores[k]);
       if (!isFinite(sc) || sc < ac.passScore) return;
     }
@@ -350,6 +439,7 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   const cleanDoneAt = {};
   Object.keys(doneAt).forEach((k) => {
     if (!labCfg.ids.has(k)) return;
+    if (isPlc && !cleanDone[k]) return;
     const v = Number(doneAt[k]);
     if (v > 0) cleanDoneAt[k] = v;
   });
@@ -357,7 +447,6 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   const startedNum = Number(body.startedAt);
   const startedAt = startedNum > 0 ? String(Math.floor(startedNum)) : null;
   // meta 只留白名单键，且限制序列化长度，避免被当成任意存储
-  const rawMeta = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
   const meta = {};
   if (rawMeta.hints && typeof rawMeta.hints === 'object' && !Array.isArray(rawMeta.hints)) {
     meta.hints = {};
@@ -367,8 +456,8 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   }
   const elapsed = Number(rawMeta.elapsedMs);
   if (elapsed > 0) meta.elapsedMs = Math.min(elapsed, 365 * 24 * 3600 * 1000);
-  // 综合任务：分数、提示档位、用时。只认配置里的步骤 id，数值一律夹紧。
-  ['scores', 'hintsUsed', 'assessMs'].forEach((key) => {
+  // 提示档位、用时：只认配置里的步骤 id，数值一律夹紧。
+  ['hintsUsed', 'assessMs'].forEach((key) => {
     const src = rawMeta[key];
     if (!src || typeof src !== 'object' || Array.isArray(src)) return;
     meta[key] = {};
@@ -377,12 +466,33 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
       const v = Number(src[id]);
       if (!isFinite(v) || v <= 0) return;
       const ac = assessCfg.get(id);
-      if (!ac) return;                       // 只接受综合任务步骤的分数/提示/用时
-      if (key === 'scores') meta[key][id] = Math.min(ac.maxScore, Math.round(v));
-      else if (key === 'hintsUsed') meta[key][id] = Math.min(ac.hintMax, Math.round(v));
+      if (!ac) return;
+      if (key === 'hintsUsed') meta[key][id] = Math.min(ac.hintMax, Math.round(v));
       else meta[key][id] = Math.min(v, 7 * 24 * 3600 * 1000);
     });
   });
+  if (isPlc) {
+    meta.scores = {};
+    meta.assessItems = {};
+    plcRecomputed.forEach((rec, id) => {
+      meta.scores[id] = rec.score;
+      meta.assessItems[id] = rec;
+    });
+  } else {
+    // all：保持原有 scores 规则（0 不写入）
+    const allScores = rawMeta.scores;
+    if (allScores && typeof allScores === 'object' && !Array.isArray(allScores)) {
+      meta.scores = {};
+      Object.keys(allScores).slice(0, 100).forEach((id) => {
+        if (!labCfg.ids.has(id)) return;
+        const v = Number(allScores[id]);
+        if (!isFinite(v) || v <= 0) return;
+        const ac = assessCfg.get(id);
+        if (!ac) return;
+        meta.scores[id] = Math.min(ac.maxScore, Math.round(v));
+      });
+    }
+  }
   const rawTouch = rawMeta.assessTouch;
   if (rawTouch && typeof rawTouch === 'object' && !Array.isArray(rawTouch)) {
     meta.assessTouch = {};
@@ -392,33 +502,35 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
       if (isFinite(v) && v > 0) meta.assessTouch[id] = Math.min(v, Date.now() + 86400000);
     });
   }
-  const rawItems = rawMeta.assessItems;
-  if (rawItems && typeof rawItems === 'object' && !Array.isArray(rawItems)) {
-    meta.assessItems = {};
-    Object.keys(rawItems).slice(0, 50).forEach((id) => {
-      const ac = assessCfg.get(id);
-      if (!ac || !Array.isArray(ac.checks) || !ac.checks.length) return;
-      const rec = rawItems[id];
-      if (!rec || !Array.isArray(rec.items)) return;
-      const byId = new Map(ac.checks.map((ck) => [ck.id, ck]));
-      const seen = {};
-      const items = [];
-      rec.items.slice(0, ac.checks.length).forEach((it) => {
-        if (!it || typeof it.id !== 'string') return;
-        const ck = byId.get(it.id);
-        if (!ck || seen[ck.id]) return;
-        seen[ck.id] = 1;
-        items.push({ id: ck.id, ok: !!it.ok });
+  if (!isPlc) {
+    const rawItems = rawMeta.assessItems;
+    if (rawItems && typeof rawItems === 'object' && !Array.isArray(rawItems)) {
+      meta.assessItems = {};
+      Object.keys(rawItems).slice(0, 50).forEach((id) => {
+        const ac = assessCfg.get(id);
+        if (!ac || !Array.isArray(ac.checks) || !ac.checks.length) return;
+        const rec = rawItems[id];
+        if (!rec || !Array.isArray(rec.items)) return;
+        const byId = new Map(ac.checks.map((ck) => [ck.id, ck]));
+        const seen = {};
+        const items = [];
+        rec.items.slice(0, ac.checks.length).forEach((it) => {
+          if (!it || typeof it.id !== 'string') return;
+          const ck = byId.get(it.id);
+          if (!ck || seen[ck.id]) return;
+          seen[ck.id] = 1;
+          items.push({ id: ck.id, ok: !!it.ok });
+        });
+        if (items.length) {
+          const rawScore = Number(rawScores[id]) || 0;
+          meta.assessItems[id] = {
+            at: Number(rec.at) || Date.now(),
+            score: Math.min(ac.maxScore, Math.max(0, Math.round(rawScore))),
+            items
+          };
+        }
       });
-      if (items.length) {
-        const rawScore = Number(rawScores[id]) || 0;
-        meta.assessItems[id] = {
-          at: Number(rec.at) || Date.now(),
-          score: Math.min(ac.maxScore, Math.max(0, Math.round(rawScore))),
-          items
-        };
-      }
-    });
+    }
   }
   if (JSON.stringify(meta).length > 30000) {
     return res.status(400).json({ ok: false, error: '附加信息过大' });
@@ -433,11 +545,12 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
 // 综合任务分项：把 scores 按配置展开成 [ {label, score, max, passed, done} ]
 function decorateAssess(rows, cfg) {
   const entries = Array.from((cfg.assess || new Map()).entries());
+  const allowZero = !!cfg.plc;
   return rows.map((r) => {
     const items = entries.map(([id, ac]) => {
       const raw = Number(r.scores && r.scores[id]);
-      const has = isFinite(raw) && raw > 0;
-      const shown = has ? Math.min(ac.maxScore, raw) : null;
+      const has = isFinite(raw) && (allowZero ? raw >= 0 : raw > 0);
+      const shown = has ? Math.min(ac.maxScore, Math.max(0, raw)) : null;
       return {
         id,
         label: ac.label,
@@ -669,20 +782,23 @@ router.get('/progress.csv', requireAuth, requireTeacher, progressLimiter, (req, 
   const lab = normalizeLab(req.query.lab);
   if (!lab || !getLabConfig(lab)) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
   const cfg = getLabConfig(lab);
+  const isPlc = lab === 'plc';
+  const taskWord = isPlc ? '任务' : '综合任务';
   const rows = decorateAssess(
     db.listLabProgress(lab).map((r) => Object.assign({}, r, { total: r.total || cfg.total })),
     cfg
   );
-  const assessCols = Array.from((cfg.assess || new Map()).entries()).map(([id, ac]) => ({ id, label: ac.label }));
+  const assessCols = Array.from((cfg.assess || new Map()).entries())
+    .map(([id, ac]) => ({ id, label: isPlc ? (ac.title || ac.label) : ac.label }));
   const csvEsc = (v) => {
     let s = String(v == null ? '' : v);
     // 防 Excel 公式注入：= + - @ 开头加前导单引号
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return '"' + s.replace(/"/g, '""') + '"';
   };
-  const head = ['姓名', '完成数', '总数', '完成率', '综合任务通过数', '综合任务总数']
-    .concat(assessCols.map((c) => '综合任务-' + c.label))
-    .concat(['综合任务得分合计', '综合任务满分', '开始时间', '最近更新']);
+  const head = ['姓名', '完成数', '总数', '完成率', taskWord + '通过数', taskWord + '总数']
+    .concat(assessCols.map((c) => taskWord + '-' + c.label))
+    .concat([taskWord + '得分合计', taskWord + '满分', '开始时间', '最近更新']);
   const lines = [head.map(csvEsc).join(',')];
   rows.forEach((r) => {
     const pct = r.total ? Math.round(r.doneCount / r.total * 100) + '%' : '0%';
