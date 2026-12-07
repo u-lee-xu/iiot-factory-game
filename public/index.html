@@ -137,8 +137,8 @@
     <div class="subtitle">工业互联网实训 · 闯关游戏</div>
 
     <div class="field">
-      <label for="nameInput">姓名</label>
-      <input id="nameInput" type="text" placeholder="输入你的姓名" autocomplete="off">
+      <label for="nameInput">姓名 / 学号</label>
+      <input id="nameInput" type="text" placeholder="输入姓名，重名请用学号" autocomplete="off">
     </div>
 
     <div class="field" id="studentPwField">
@@ -371,7 +371,7 @@ function showAchModal(ach, done) {
 
 async function loginStudent() {
   const name = $('nameInput').value.trim();
-  if (!name) { showError('请输入姓名'); return; }
+  if (!name) { showError('请输入姓名或学号'); return; }
   setLoading(true);
   try {
     const res = await fetch(API + '/api/login', {
@@ -381,13 +381,14 @@ async function loginStudent() {
     });
     const data = await res.json();
     if (!data.ok) { showError(data.error); setLoading(false); return; }
+    const loginName = (data.data && data.data.name) || name;
     sessionStorage.setItem('token', data.token);
     sessionStorage.setItem('role', 'student');
-    sessionStorage.setItem('name', name);
+    sessionStorage.setItem('name', loginName);
     // 登录即弹服务端成就（教师发放/登录签到），串行弹完再改密或进厂区
     loginThenShowAch(() => {
       if (data.mustChangePassword) {
-        showPasswordModal(name, 'student', data.token);
+        showPasswordModal(loginName, 'student', data.token);
       } else {
         window.location.href = 'map_proto.html';
       }

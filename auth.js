@@ -31,7 +31,7 @@ async function checkMustChangePassword(req, res, next) {
     req.mustChangePassword = await db.checkTeacherMustChangePassword();
   } else {
     const student = db.findStudent(req.session.name);
-    req.mustChangePassword = student?.must_change_password === 1 || await db.isDefaultPassword(student?.password);
+    req.mustChangePassword = student?.must_change_password === 1;
   }
   next();
 }

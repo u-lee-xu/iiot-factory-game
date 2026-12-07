@@ -81,7 +81,7 @@ router.put('/password', requireAuth, async (req, res) => {
     return res.status(400).json({ ok: false, error: '新密码至少 8 位' });
   }
 
-  const mustChange = student.must_change_password === 1 || await db.isDefaultPassword(student.password);
+  const mustChange = student.must_change_password === 1;
 
   if (!mustChange) {
     if (!oldPassword || !(await db.verifyPassword(student.password, oldPassword))) {
@@ -177,7 +177,7 @@ router.get('/me', requireAuth, async (req, res) => {
     inventory: wallet.inventory || {},
     monthSalaryTotal: wallet.monthSalaryTotal || 0,
     hasPassword: !!pw && !(await db.isDefaultPassword(pw)),
-    mustChangePassword: student.must_change_password === 1 || (await db.isDefaultPassword(pw))
+    mustChangePassword: student.must_change_password === 1
   }});
 });
 

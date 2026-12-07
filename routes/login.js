@@ -34,12 +34,22 @@ router.post('/login', async (req, res) => {
     return res.json({ ok: true, role: 'teacher', token, mustChangePassword: mustChange });
   }
 
-  // 学生登录
-  const student = db.findStudent(trimmed);
+  // 学生登录：支持姓名或学号（重名学生用学号区分）
+  const looksLikeStudentId = /^\d{6,20}$/.test(trimmed);
+  let student = null;
+  if (looksLikeStudentId) {
+    const byId = db.queryAll('SELECT * FROM students WHERE student_id = ? LIMIT 1', [trimmed]);
+    student = byId.length ? byId[0] : null;
+  }
+  if (!student) student = db.findStudent(trimmed);
   if (!student) {
     db.recordLoginAudit(trimmed, 'student', ip, userAgent, false);
-    return res.status(404).json({ ok: false, error: '该姓名不存在，请联系老师添加' });
+    return res.status(404).json({
+      ok: false,
+      error: looksLikeStudentId ? '该学号不存在，请联系老师添加' : '该姓名不存在，请联系老师添加'
+    });
   }
+  const loginName = student.name;
 
   let passwordOk = true;
   if (PASSWORD_ENABLED) {
@@ -48,24 +58,24 @@ router.post('/login', async (req, res) => {
       const msg = await db.isDefaultPassword(student.password)
         ? '密码错误，初始密码为 123456'
         : '密码错误';
-      db.recordLoginAudit(trimmed, 'student', ip, userAgent, false);
+      db.recordLoginAudit(loginName, 'student', ip, userAgent, false);
       return res.status(401).json({ ok: false, error: msg });
     }
   }
 
-  db.recordLoginAudit(trimmed, 'student', ip, userAgent, true);
-  db.incrementLoginCount(trimmed);
+  db.recordLoginAudit(loginName, 'student', ip, userAgent, true);
+  db.incrementLoginCount(loginName);
   // 记录登录日期/连续天数，并按连续天数发放登录签到成就（幂等）
-  const loginRec = db.recordLogin(trimmed);
+  const loginRec = db.recordLogin(loginName);
   if (loginRec && !loginRec.alreadyToday) {
     const achIds = db.loginAchievementIds(loginRec.streak, loginRec.firstTime);
-    if (achIds.length) db.awardAchievements(trimmed, achIds);
+    if (achIds.length) db.awardAchievements(loginName, achIds);
   }
-  await db.invalidateStudentSessions(trimmed);   // 单点登录：同一账号旧会话作废
-  const token = await db.createSession('student', trimmed);
+  await db.invalidateStudentSessions(loginName);   // 单点登录：同一账号旧会话作废
+  const token = await db.createSession('student', loginName);
 
   // 检查学生是否必须修改密码
-  const mustChange = student.must_change_password === 1 || (await db.isDefaultPassword(student.password));
+  const mustChange = student.must_change_password === 1;
 
   res.json({
     ok: true,
@@ -74,7 +84,7 @@ router.post('/login', async (req, res) => {
     passwordEnabled: PASSWORD_ENABLED,
     mustChangePassword: mustChange,
     data: {
-      name: trimmed,
+      name: loginName,
       check: JSON.parse(student.check_data || '{}'),
       stars: JSON.parse(student.stars_data || '{}')
     }
@@ -101,7 +111,7 @@ router.get('/me', async (req, res) => {
   const student = db.findStudent(session.name);
   if (!student) return res.status(404).json({ ok: false, error: '账号不存在' });
 
-  const mustChange = student.must_change_password === 1 || (await db.isDefaultPassword(student.password));
+  const mustChange = student.must_change_password === 1;
   res.json({
     ok: true,
     role: 'student',
@@ -153,7 +163,7 @@ router.put('/password', async (req, res) => {
   const student = db.findStudent(session.name);
   if (!student) return res.status(404).json({ ok: false, error: '账号不存在' });
 
-  const mustChange = student.must_change_password === 1 || (await db.isDefaultPassword(student.password));
+  const mustChange = student.must_change_password === 1;
 
   if (!mustChange) {
     if (!oldPassword || !(await db.verifyPassword(student.password, oldPassword))) {
