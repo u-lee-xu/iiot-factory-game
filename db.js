@@ -1109,10 +1109,10 @@ function saveLabProject(student, lab, project) {
 
 function listLabProgress(lab) {
   lab = lab || 'all';
-  return queryAll(`SELECT s.name, p.done_count, p.total, p.started_at, p.updated_at, p.done_json, p.meta_json
+  return queryAll(`SELECT s.name, s.student_id, s.class_name, p.done_count, p.total, p.started_at, p.updated_at, p.done_json, p.meta_json
                    FROM students s
                    LEFT JOIN lab_progress p ON p.student = s.name AND p.lab = ?
-                   ORDER BY s.name`, [lab]).map(function (r) {
+                   ORDER BY s.class_name, s.student_id, s.name`, [lab]).map(function (r) {
     let meta = {};
     try { meta = JSON.parse(r.meta_json || '{}') || {}; } catch (e) {}
     let done = {};
@@ -1124,6 +1124,8 @@ function listLabProgress(lab) {
     const assessTotals = meta.assessTotals && typeof meta.assessTotals === 'object' ? meta.assessTotals : {};
     return {
       name: r.name,
+      studentId: r.student_id || '',
+      className: r.class_name || '',
       doneCount: r.done_count || 0,
       total: r.total || 0,
       startedAt: r.started_at || null,

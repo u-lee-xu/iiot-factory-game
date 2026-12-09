@@ -796,7 +796,7 @@ router.get('/progress.csv', requireAuth, requireTeacher, progressLimiter, (req, 
     if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return '"' + s.replace(/"/g, '""') + '"';
   };
-  const head = ['姓名', '完成数', '总数', '完成率', taskWord + '通过数', taskWord + '总数']
+  const head = ['姓名', '学号', '班级', '完成数', '总数', '完成率', taskWord + '通过数', taskWord + '总数']
     .concat(assessCols.map((c) => taskWord + '-' + c.label))
     .concat([taskWord + '得分合计', taskWord + '满分', '开始时间', '最近更新']);
   const lines = [head.map(csvEsc).join(',')];
@@ -804,7 +804,7 @@ router.get('/progress.csv', requireAuth, requireTeacher, progressLimiter, (req, 
     const pct = r.total ? Math.round(r.doneCount / r.total * 100) + '%' : '0%';
     const byId = {};
     (r.assessItems || []).forEach((i) => { byId[i.id] = i.score == null ? '' : i.score; });
-    lines.push([r.name, r.doneCount, r.total, pct, r.assessPassed, r.assessTotal]
+    lines.push([r.name, r.studentId || '', r.className || '', r.doneCount, r.total, pct, r.assessPassed, r.assessTotal]
       .concat(assessCols.map((c) => byId[c.id]))
       .concat([r.assessSum, r.assessMax, r.startedAt || '', r.updatedAt || '']).map(csvEsc).join(','));
   });
