@@ -697,6 +697,31 @@ function labDuration(r) {
   return m >= 60 ? Math.floor(m / 60) + ' 小时 ' + (m % 60) + ' 分' : m + ' 分钟';
 }
 
+function labStudentIdCompare(a, b) {
+  const ai = String(a.studentId || '').trim();
+  const bi = String(b.studentId || '').trim();
+  if (ai && bi) return ai.localeCompare(bi, 'en', { numeric: true });
+  if (ai) return -1;
+  if (bi) return 1;
+  return String(a.name || '').localeCompare(String(b.name || ''), 'zh');
+}
+function groupLabRows(list) {
+  const map = new Map();
+  list.forEach((r) => {
+    const cls = String(r.className || '').trim() || '未分班';
+    if (!map.has(cls)) map.set(cls, []);
+    map.get(cls).push(r);
+  });
+  const groups = Array.from(map.entries()).map(([name, rows]) => ({ name, rows }));
+  groups.forEach((g) => g.rows.sort(labStudentIdCompare));
+  groups.sort((a, b) => {
+    if (a.name === '未分班') return 1;
+    if (b.name === '未分班') return -1;
+    return a.name.localeCompare(b.name, 'zh');
+  });
+  return groups;
+}
+
 async function loadLabProgress() {
   const box = $('labTable');
   if (!box) return;
@@ -709,30 +734,37 @@ async function loadLabProgress() {
     box.innerHTML = '<div class="empty">暂无学生。先在“学生管理”里添加学生。</div>';
     return;
   }
+  const colCount = 7; // 姓名 + 学号 + 5 个数据列
   let html = isPlc
-    ? '<table><thead><tr><th>姓名</th><th>完成数/总数</th><th>完成率</th><th>平均分</th><th>各题得分</th><th>最近更新</th></tr></thead><tbody>'
-    : '<table><thead><tr><th>姓名</th><th>完成</th><th>完成度</th><th>综合任务（分项）</th><th>用时</th><th>最近更新</th></tr></thead><tbody>';
-  list.forEach((r) => {
-    const pct = r.total ? Math.round(r.doneCount / r.total * 100) : 0;
-    const barCls = pct >= 80 ? 'high' : pct >= 40 ? 'mid' : '';
-    const base = '<td>' + esc(r.name) + '</td>' +
-      '<td style="color:#16a34a">' + (r.doneCount || 0) + ' / ' + (r.total || 0) + '</td>' +
-      '<td><div class="progress-mini"><div class="bar ' + barCls + '" style="width:' + pct + '%"></div></div>' + pct + '%</td>';
-    if (isPlc) {
-      const scored = (r.assessItems || []).filter((i) => i.score != null);
-      const avg = scored.length ? Math.round(scored.reduce((a, i) => a + i.score, 0) / scored.length) : null;
-      html += '<tr>' + base +
-        '<td>' + (avg == null ? '—' : avg + ' / 100') + '</td>' +
-        '<td>' + labAssessCell(r, true) + '</td>' +
-        '<td style="color:#6b7280">' + esc(r.updatedAt || '未开始') + '</td>' +
-        '</tr>';
-    } else {
-      html += '<tr>' + base +
-        '<td>' + labAssessCell(r) + '</td>' +
-        '<td>' + esc(labDuration(r)) + '</td>' +
-        '<td style="color:#6b7280">' + esc(r.updatedAt || '未开始') + '</td>' +
-        '</tr>';
-    }
+    ? '<table><thead><tr><th>姓名</th><th>学号</th><th>完成数/总数</th><th>完成率</th><th>平均分</th><th>各题得分</th><th>最近更新</th></tr></thead><tbody>'
+    : '<table><thead><tr><th>姓名</th><th>学号</th><th>完成</th><th>完成度</th><th>综合任务（分项）</th><th>用时</th><th>最近更新</th></tr></thead><tbody>';
+  groupLabRows(list).forEach((g) => {
+    html += '<tr class="class-group"><td colspan="' + colCount + '">' + esc(g.name) +
+      '<span class="class-count">' + g.rows.length + ' 人</span></td></tr>';
+    g.rows.forEach((r) => {
+      const pct = r.total ? Math.round(r.doneCount / r.total * 100) : 0;
+      const barCls = pct >= 80 ? 'high' : pct >= 40 ? 'mid' : '';
+      const sidDisplay = r.studentId ? esc(r.studentId) : '<span style="color:#9ca3af">—</span>';
+      const base = '<td>' + esc(r.name) + '</td>' +
+        '<td>' + sidDisplay + '</td>' +
+        '<td style="color:#16a34a">' + (r.doneCount || 0) + ' / ' + (r.total || 0) + '</td>' +
+        '<td><div class="progress-mini"><div class="bar ' + barCls + '" style="width:' + pct + '%"></div></div>' + pct + '%</td>';
+      if (isPlc) {
+        const scored = (r.assessItems || []).filter((i) => i.score != null);
+        const avg = scored.length ? Math.round(scored.reduce((a, i) => a + i.score, 0) / scored.length) : null;
+        html += '<tr>' + base +
+          '<td>' + (avg == null ? '—' : avg + ' / 100') + '</td>' +
+          '<td>' + labAssessCell(r, true) + '</td>' +
+          '<td style="color:#6b7280">' + esc(r.updatedAt || '未开始') + '</td>' +
+          '</tr>';
+      } else {
+        html += '<tr>' + base +
+          '<td>' + labAssessCell(r) + '</td>' +
+          '<td>' + esc(labDuration(r)) + '</td>' +
+          '<td style="color:#6b7280">' + esc(r.updatedAt || '未开始') + '</td>' +
+          '</tr>';
+      }
+    });
   });
   html += '</tbody></table>';
   box.innerHTML = html;
