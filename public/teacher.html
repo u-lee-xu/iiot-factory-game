@@ -35,7 +35,10 @@ main { max-width: 1400px; margin: 0 auto; padding: 24px; }
 table { width: 100%; border-collapse: collapse; font-size: 17px; }
 thead th { background: #f6f6f7; color: #6b7280; font-weight: normal; font-size: 19px; padding: 10px 14px; text-align: left; border-bottom: 1px solid #e2e2e3; white-space: nowrap; }
 tr.class-group td { background: #eef2ff; color: #3451b2; font-weight: 600; font-size: 15px; padding: 8px 14px; border-top: 1px solid #dfe5f5; }
+tr.class-group { cursor: pointer; user-select: none; }
+tr.class-group:hover td { background: #e6ecff; }
 tr.class-group .class-count { color: #6b7280; font-weight: normal; font-size: 13px; margin-left: 8px; }
+.class-arrow { display: inline-block; width: 14px; color: #6b7280; }
 tbody td { padding: 10px 14px; border-bottom: 1px solid #e5e7eb; vertical-align: middle; }
 tbody tr:hover { background: #f8f8f9; }
 tbody tr:last-child td { border-bottom: none; }
@@ -173,6 +176,11 @@ tbody tr:last-child td { border-bottom: none; }
           <option value="plc">软 PLC plc</option>
         </select>
       </label>
+      <label style="font-size:15px;font-weight:normal;color:#374151">班级：
+        <select id="labClassFilter" onchange="setLabClassFilter(this.value)" style="font-size:15px;padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#213547">
+          <option value="all">全部班级</option>
+        </select>
+      </label>
       <button class="btn" onclick="exportLabCsv()">📥 导出沙盒成绩 CSV</button>
       <button class="btn secondary" onclick="loadLabProgress()">🔄 刷新</button>
     </h2>
@@ -268,6 +276,26 @@ let allStudents = [];
 let sortKey = 'sid';
 let sortAsc = true;
 const DEFAULT_ASC = { name: true, sid: true, xp: false, pct: false, login: false };
+const STUDENT_COLLAPSED_KEY = 'teacherStudentCollapsed';
+const LAB_COLLAPSED_KEY = 'teacherLabCollapsed';
+const LAB_FILTER_KEY = 'teacherLabClassFilter';
+const LAB_DEFAULT_ASC = { name: true, sid: true, done: false, pct: false, avg: false, duration: true, updated: false };
+function loadCollapsedSet(key) {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) || '[]');
+    return new Set(Array.isArray(v) ? v : []);
+  } catch (e) { return new Set(); }
+}
+function saveCollapsedSet(key, set) {
+  try { localStorage.setItem(key, JSON.stringify(Array.from(set))); } catch (e) {}
+}
+let studentCollapsed = loadCollapsedSet(STUDENT_COLLAPSED_KEY);
+let labCollapsed = loadCollapsedSet(LAB_COLLAPSED_KEY);
+let labClassFilter = localStorage.getItem(LAB_FILTER_KEY) || 'all';
+let labSortKey = 'sid';
+let labSortAsc = true;
+let labRowsCache = [];
+let labIsPlc = false;
 
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
@@ -409,8 +437,11 @@ function renderTable() {
     head('xp','XP')+head('pct','完成度')+head('login','登录')+
     '<th>操作</th></tr></thead><tbody>';
   groups.forEach((g) => {
-    html += '<tr class="class-group"><td colspan="8">'+esc(g.name)+
+    const collapsed = studentCollapsed.has(g.name);
+    html += '<tr class="class-group" data-class="'+esc(g.name)+'" title="点击折叠/展开"><td colspan="8">' +
+      '<span class="class-arrow">'+(collapsed?'▸':'▾')+'</span>' + esc(g.name)+
       '<span class="class-count">'+g.rows.length+' 人</span></td></tr>';
+    if (collapsed) return;
     g.rows.forEach(s=>{
       const st=studentStats(s);
       const rank=rankForXP(st.xp);
@@ -436,6 +467,15 @@ function renderTable() {
   });
   html+='</tbody></table>';
   container.innerHTML=html;
+  container.querySelectorAll('tr.class-group[data-class]').forEach(tr=>{
+    tr.addEventListener('click', ()=>{
+      const cls = tr.getAttribute('data-class') || '';
+      if (studentCollapsed.has(cls)) studentCollapsed.delete(cls);
+      else studentCollapsed.add(cls);
+      saveCollapsedSet(STUDENT_COLLAPSED_KEY, studentCollapsed);
+      renderTable();
+    });
+  });
   // 不用内联 onclick 拼 JS 字符串；data-name 已做 HTML 属性转义
   container.querySelectorAll('button[data-action]').forEach(btn=>{
     btn.addEventListener('click', ()=>{
@@ -705,7 +745,41 @@ function labStudentIdCompare(a, b) {
   if (bi) return 1;
   return String(a.name || '').localeCompare(String(b.name || ''), 'zh');
 }
-function groupLabRows(list) {
+function labSortValue(r, key) {
+  if (key === 'done') return Number(r.doneCount) || 0;
+  if (key === 'pct') return r.total ? (Number(r.doneCount) || 0) / r.total * 100 : 0;
+  if (key === 'avg') {
+    const scored = (r.assessItems || []).filter((i) => i.score != null);
+    if (!scored.length) return null;
+    return scored.reduce((a, i) => a + i.score, 0) / scored.length;
+  }
+  if (key === 'duration') {
+    const a = parseTime(r.startedAt);
+    const b = parseTime(r.updatedAt);
+    if (!a || !b || b < a) return null;
+    return b - a;
+  }
+  if (key === 'updated') return parseTime(r.updatedAt) || null;
+  return null;
+}
+function labCompareRows(a, b) {
+  let d = 0;
+  if (labSortKey === 'name') {
+    d = String(a.name || '').localeCompare(String(b.name || ''), 'zh');
+  } else if (labSortKey === 'sid') {
+    d = labStudentIdCompare(a, b);
+  } else {
+    const va = labSortValue(a, labSortKey);
+    const vb = labSortValue(b, labSortKey);
+    if (va == null && vb == null) d = 0;
+    else if (va == null) return 1;
+    else if (vb == null) return -1;
+    else d = va - vb;
+  }
+  if (d === 0 && labSortKey !== 'sid') d = labStudentIdCompare(a, b);
+  return labSortAsc ? d : -d;
+}
+function groupLabRows(list, compareFn) {
   const map = new Map();
   list.forEach((r) => {
     const cls = String(r.className || '').trim() || '未分班';
@@ -713,7 +787,7 @@ function groupLabRows(list) {
     map.get(cls).push(r);
   });
   const groups = Array.from(map.entries()).map(([name, rows]) => ({ name, rows }));
-  groups.forEach((g) => g.rows.sort(labStudentIdCompare));
+  groups.forEach((g) => g.rows.sort(compareFn || labStudentIdCompare));
   groups.sort((a, b) => {
     if (a.name === '未分班') return 1;
     if (b.name === '未分班') return -1;
@@ -722,25 +796,60 @@ function groupLabRows(list) {
   return groups;
 }
 
-async function loadLabProgress() {
+function updateLabFilterOptions(list) {
+  const sel = $('labClassFilter');
+  if (!sel) return;
+  const classes = Array.from(new Set(list.map((r) => String(r.className || '').trim() || '未分班')));
+  classes.sort((a, b) => {
+    if (a === '未分班') return 1;
+    if (b === '未分班') return -1;
+    return a.localeCompare(b, 'zh');
+  });
+  if (labClassFilter !== 'all' && !classes.includes(labClassFilter)) {
+    labClassFilter = 'all';
+    try { localStorage.setItem(LAB_FILTER_KEY, 'all'); } catch (e) {}
+  }
+  sel.textContent = '';
+  const allOpt = document.createElement('option');
+  allOpt.value = 'all';
+  allOpt.textContent = '全部班级';
+  sel.appendChild(allOpt);
+  classes.forEach((c) => {
+    const opt = document.createElement('option');
+    opt.value = c;
+    opt.textContent = c;
+    sel.appendChild(opt);
+  });
+  sel.value = labClassFilter;
+}
+function setLabClassFilter(v) {
+  labClassFilter = v || 'all';
+  try { localStorage.setItem(LAB_FILTER_KEY, labClassFilter); } catch (e) {}
+  renderLabTable();
+}
+function renderLabTable() {
   const box = $('labTable');
   if (!box) return;
-  const lab = labSel();
-  const isPlc = lab === 'plc';
-  const data = await api('/lab/progress/all?lab=' + lab);
-  if (!data) return;
-  const list = data.data || [];
+  const list = labRowsCache;
   if (!list.length) {
     box.innerHTML = '<div class="empty">暂无学生。先在“学生管理”里添加学生。</div>';
     return;
   }
+  const isPlc = labIsPlc;
   const colCount = 7; // 姓名 + 学号 + 5 个数据列
+  const arrow = (k) => labSortKey === k ? (labSortAsc ? ' ▲' : ' ▼') : '';
+  const head = (k, label) => '<th class="sortable" data-lab-sort="' + k + '" title="点击排序">' + label + arrow(k) + '</th>';
   let html = isPlc
-    ? '<table><thead><tr><th>姓名</th><th>学号</th><th>完成数/总数</th><th>完成率</th><th>平均分</th><th>各题得分</th><th>最近更新</th></tr></thead><tbody>'
-    : '<table><thead><tr><th>姓名</th><th>学号</th><th>完成</th><th>完成度</th><th>综合任务（分项）</th><th>用时</th><th>最近更新</th></tr></thead><tbody>';
-  groupLabRows(list).forEach((g) => {
-    html += '<tr class="class-group"><td colspan="' + colCount + '">' + esc(g.name) +
+    ? '<table><thead><tr>' + head('name', '姓名') + head('sid', '学号') + head('done', '完成数/总数') + head('pct', '完成率') + head('avg', '平均分') + '<th>各题得分</th>' + head('updated', '最近更新') + '</tr></thead><tbody>'
+    : '<table><thead><tr>' + head('name', '姓名') + head('sid', '学号') + head('done', '完成') + head('pct', '完成度') + '<th>综合任务（分项）</th>' + head('duration', '用时') + head('updated', '最近更新') + '</tr></thead><tbody>';
+  const groups = groupLabRows(list, labCompareRows)
+    .filter((g) => labClassFilter === 'all' || g.name === labClassFilter);
+  groups.forEach((g) => {
+    const collapsed = labCollapsed.has(g.name);
+    html += '<tr class="class-group" data-class="' + esc(g.name) + '" title="点击折叠/展开"><td colspan="' + colCount + '">' +
+      '<span class="class-arrow">' + (collapsed ? '▸' : '▾') + '</span>' + esc(g.name) +
       '<span class="class-count">' + g.rows.length + ' 人</span></td></tr>';
+    if (collapsed) return;
     g.rows.forEach((r) => {
       const pct = r.total ? Math.round(r.doneCount / r.total * 100) : 0;
       const barCls = pct >= 80 ? 'high' : pct >= 40 ? 'mid' : '';
@@ -768,6 +877,42 @@ async function loadLabProgress() {
   });
   html += '</tbody></table>';
   box.innerHTML = html;
+  box.querySelectorAll('tr.class-group[data-class]').forEach((tr) => {
+    tr.addEventListener('click', () => {
+      const cls = tr.getAttribute('data-class') || '';
+      if (labCollapsed.has(cls)) labCollapsed.delete(cls);
+      else labCollapsed.add(cls);
+      saveCollapsedSet(LAB_COLLAPSED_KEY, labCollapsed);
+      renderLabTable();
+    });
+  });
+  box.querySelectorAll('th[data-lab-sort]').forEach((th) => {
+    th.addEventListener('click', () => {
+      const k = th.dataset.labSort;
+      if (labSortKey === k) labSortAsc = !labSortAsc;
+      else {
+        labSortKey = k;
+        const def = LAB_DEFAULT_ASC[k];
+        labSortAsc = def === undefined ? true : !!def;
+      }
+      renderLabTable();
+    });
+  });
+}
+
+async function loadLabProgress() {
+  const box = $('labTable');
+  if (!box) return;
+  const lab = labSel();
+  const isPlc = lab === 'plc';
+  const data = await api('/lab/progress/all?lab=' + lab);
+  if (!data) return;
+  labRowsCache = data.data || [];
+  labIsPlc = isPlc;
+  if (!isPlc && labSortKey === 'avg') { labSortKey = 'sid'; labSortAsc = true; }
+  if (isPlc && labSortKey === 'duration') { labSortKey = 'sid'; labSortAsc = true; }
+  updateLabFilterOptions(labRowsCache);
+  renderLabTable();
 }
 
 async function exportLabCsv() {
