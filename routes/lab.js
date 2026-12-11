@@ -591,6 +591,30 @@ router.post('/progress/assess-reset', requireAuth, progressLimiter, (req, res) =
   res.json({ ok: true, data: saved });
 });
 
+// 重置单个非综合任务步骤：清完成标记/分项并写墓碑
+router.post('/progress/step-reset', requireAuth, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.session.role !== 'student') {
+    return res.status(403).json({ ok: false, error: '仅学生可重置自己的任务' });
+  }
+  const body = req.body || {};
+  if (!body.lab || typeof body.lab !== 'string' || !body.lab.trim()) {
+    return res.status(400).json({ ok: false, error: '缺少 lab' });
+  }
+  const lab = normalizeLab(body.lab);
+  const cfg = lab ? getLabConfig(lab) : null;
+  if (!cfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  const stepId = String(body.stepId || '');
+  if (!cfg.ids || !cfg.ids.has(stepId)) {
+    return res.status(400).json({ ok: false, error: '未知的任务步骤' });
+  }
+  if (cfg.assess && cfg.assess.has(stepId)) {
+    return res.status(400).json({ ok: false, error: '综合任务请用 assess-reset' });
+  }
+  const saved = db.resetLabStep(req.session.name, lab, stepId);
+  res.json({ ok: true, data: saved });
+});
+
 // 综合项目按题统计：提交数、通过率、平均分、平均提示档、平均用时
 router.get('/assess-stats', requireAuth, requireTeacher, progressLimiter, (req, res) => {
   res.set('Cache-Control', 'no-store');
