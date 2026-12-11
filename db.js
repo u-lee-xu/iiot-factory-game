@@ -946,6 +946,38 @@ function resetLabAssessment(student, lab, stepId) {
   return getLabProgress(student, lab);
 }
 
+// 重置单个步骤（非综合任务）：只清该步骤的完成标记和 meta 分项
+function resetLabStep(student, lab, stepId) {
+  const prev = getLabProgress(student, lab);
+  if (!prev) {
+    // 无进度记录也创建墓碑行，保证幂等和旧页面回写拦截
+    const meta = { stepResetAt: { [stepId]: Date.now() } };
+    exec(`INSERT INTO lab_progress (student, lab, done_json, done_at_json, done_count, total, started_at, updated_at, meta_json)
+          VALUES (?, ?, '{}', '{}', 0, 0, NULL, datetime('now','localtime'), ?)`,
+      [student, lab, JSON.stringify(meta)]);
+    save();
+    return getLabProgress(student, lab);
+  }
+  const done = Object.assign({}, prev.done);
+  const doneAt = Object.assign({}, prev.doneAt);
+  delete done[stepId];
+  delete doneAt[stepId];
+  const meta = JSON.parse(JSON.stringify(prev.meta || {}));
+  ['scores', 'hintsUsed', 'assessMs', 'assessItems'].forEach((k) => {
+    if (meta[k] && typeof meta[k] === 'object') delete meta[k][stepId];
+  });
+  if (meta.hints && typeof meta.hints === 'object') delete meta.hints[stepId];
+  // 墓碑：旧页面晚到的 done/分数/分项不能把该步骤写回来
+  if (!meta.stepResetAt || typeof meta.stepResetAt !== 'object') meta.stepResetAt = {};
+  meta.stepResetAt[stepId] = Date.now();
+  exec(`UPDATE lab_progress SET done_json = ?, done_at_json = ?, done_count = ?,
+        updated_at = datetime('now','localtime'), meta_json = ?
+        WHERE student = ? AND lab = ?`,
+    [JSON.stringify(done), JSON.stringify(doneAt), Object.keys(done).length, JSON.stringify(meta), student, lab]);
+  save();
+  return getLabProgress(student, lab);
+}
+
 function saveLabProgress(student, lab, data, audit) {
   const prev = getLabProgress(student, lab);
   const prevDone = prev ? prev.done : {};
@@ -954,28 +986,37 @@ function saveLabProgress(student, lab, data, audit) {
   let resetAt = Number(prevMeta.resetAt) || 0;
   if (data.reset) resetAt = Number(data.resetAt) || Date.now();
 
+  // 单题/综合任务重置墓碑：比墓碑旧的完成标记不能恢复
+  const assessResetAt = data.reset ? {} : Object.assign({}, prevMeta.assessResetAt || {});
+  const stepResetAt = data.reset ? {} : Object.assign({}, prevMeta.stepResetAt || {});
+  const tombstoneAt = (k) => Math.max(Number(assessResetAt[k]) || 0, Number(stepResetAt[k]) || 0, resetAt);
+
   // 服务端做并集：多标签/旧页面用较少步骤覆盖时不会把成绩改小
   const done = {};
   const doneAt = {};
   if (!data.reset) {
-    Object.keys(prevDone).forEach((k) => { done[k] = 1; if (prevAt[k]) doneAt[k] = prevAt[k]; });
+    Object.keys(prevDone).forEach((k) => {
+      const at = Number(prevAt[k]) || 0;
+      const tomb = tombstoneAt(k);
+      if (tomb && (!at || at <= tomb)) return;   // 已被重置的旧完成不携带
+      done[k] = 1;
+      if (at) doneAt[k] = at;
+    });
   }
   Object.keys(data.done || {}).forEach((k) => { done[k] = 1; });
   Object.keys(data.doneAt || {}).forEach((k) => {
     const v = Number(data.doneAt[k]);
-    if (v > 0) doneAt[k] = doneAt[k] ? Math.min(doneAt[k], v) : v;
+    if (!(v > 0)) return;
+    const tomb = tombstoneAt(k);
+    const prevV = Number(doneAt[k]) || 0;
+    // 旧页面在重置后晚到：已有墓碑后的新完成时，保留新完成，忽略旧 doneAt
+    if (tomb && v <= tomb) return;
+    // 墓碑后的新完成：已有新完成取较早时间；否则直接采用
+    doneAt[k] = (tomb && prevV <= tomb) ? v : (prevV ? Math.min(prevV, v) : v);
   });
-  // 重置之后再来旧页面的数据：doneAt 早于 resetAt 的一律丢掉
-  if (resetAt) {
-    Object.keys(done).forEach((k) => {
-      const at = Number(doneAt[k]) || 0;
-      if (!at || at <= resetAt) delete done[k];
-    });
-  }
   // 单题重置墓碑：比墓碑旧的完成标记也不能恢复
-  const assessResetAt = data.reset ? {} : Object.assign({}, prevMeta.assessResetAt || {});
   Object.keys(done).forEach((k) => {
-    const tomb = Number(assessResetAt[k]) || 0;
+    const tomb = Math.max(Number(assessResetAt[k]) || 0, Number(stepResetAt[k]) || 0, resetAt);
     if (tomb && (Number(doneAt[k]) || 0) <= tomb) delete done[k];
   });
   Object.keys(doneAt).forEach((k) => { if (!done[k]) delete doneAt[k]; });
@@ -994,6 +1035,7 @@ function saveLabProgress(student, lab, data, audit) {
   if (data.reset) {
     delete meta.scores; delete meta.hintsUsed; delete meta.assessMs;
     delete meta.assessItems; delete meta.assessTotals; delete meta.assessTotalsAt; delete meta.assessResetAt;
+    delete meta.stepResetAt;
   }
   const submitAt = (id) => {
     const rec = inMeta.assessItems && inMeta.assessItems[id];
@@ -1004,7 +1046,7 @@ function saveLabProgress(student, lab, data, audit) {
     if (!inMeta[k] || typeof inMeta[k] !== 'object') return;
     const base = data.reset ? {} : Object.assign({}, prevMeta[k] || {});
     Object.keys(inMeta[k]).forEach((id) => {
-      const floor = Math.max(Number(assessResetAt[id]) || 0, resetAt);
+      const floor = Math.max(Number(assessResetAt[id]) || 0, Number(stepResetAt[id]) || 0, resetAt);
       const at = submitAt(id);
       if (floor && (!at || at <= floor)) return;    // 重置前的旧提交不恢复
       base[id] = Math.max(Number(base[id]) || 0, Number(inMeta[k][id]) || 0);
@@ -1020,7 +1062,7 @@ function saveLabProgress(student, lab, data, audit) {
       const nv = inMeta.assessItems[id];
       if (!nv || !Array.isArray(nv.items) || !nv.items.length) return;
       const at = Number(nv.at) || 0;
-      const floor = Math.max(Number(assessResetAt[id]) || 0, resetAt);
+      const floor = Math.max(Number(assessResetAt[id]) || 0, Number(stepResetAt[id]) || 0, resetAt);
       if (floor && (!at || at <= floor)) return;    // 重置前的旧提交不恢复
       const old = itemsBase[id];
       const newScore = Number(nv.score) || 0;
@@ -1047,12 +1089,13 @@ function saveLabProgress(student, lab, data, audit) {
   meta.assessTotals = totalsBase;
   meta.assessTotalsAt = totalsAt;
   meta.assessResetAt = assessResetAt;
+  meta.stepResetAt = stepResetAt;
   if (data.reset) {
     meta.hints = inMeta.hints || {};
     meta.elapsedMs = inMeta.elapsedMs || 0;
     // 全局重置：服务端评估数据整体清零，不接受这包里的旧分数/分项
     meta.scores = {}; meta.hintsUsed = {}; meta.assessMs = {};
-    meta.assessItems = {}; meta.assessTotals = {}; meta.assessTotalsAt = {}; meta.assessResetAt = {};
+    meta.assessItems = {}; meta.assessTotals = {}; meta.assessTotalsAt = {}; meta.assessResetAt = {}; meta.stepResetAt = {};
   }
   const doneJson = JSON.stringify(done);
   const doneAtJson = JSON.stringify(doneAt);
@@ -1247,6 +1290,7 @@ module.exports = {
   getTeacherPassword, checkTeacherMustChangePassword, setTeacherPassword,
   createSession, validateSession, cleanupExpiredSessions, invalidateStudentSessions, updateSessionActivity,
   resetLabAssessment,
+  resetLabStep,
   DEFAULT_PASSWORD, TEACHER_DEFAULT_PASSWORD, isDefaultPassword, hashPassword, verifyPassword, isHashed, validatePasswordStrength,
   recordLoginAudit, incrementLoginCount, awardAchievements, awardTeacherAchievements, markLoginAchNotified,
   addBugReport, listBugReports, deleteBugReport, recordLogin, loginAchievementIds, newlyAwardedLoginIds,
