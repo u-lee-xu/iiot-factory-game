@@ -100,6 +100,9 @@ def main():
         check("重置目标步，其它步骤保留",
               code == 200 and not d.get("done", {}).get("win-ipconfig") and
               d.get("done", {}).get("ubuntu-ipaddr") == 1 and d.get("doneCount") == 1, j)
+        check("step-reset 返回顶层 serverNow",
+              isinstance(j.get("serverNow"), int) and abs(j["serverNow"] - int(time.time() * 1000)) < 300000,
+              {"serverNow": j.get("serverNow"), "now": int(time.time() * 1000)})
         check("写 stepResetAt 墓碑", bool(tomb and tomb > 0), d.get("meta"))
 
         code, j = call("POST", "/api/lab/progress/step-reset",
@@ -112,6 +115,9 @@ def main():
         code, j = call("GET", "/api/lab/progress?lab=all", token=student)
         check("GET 刷新后仍未完成",
               code == 200 and not j.get("data", {}).get("done", {}).get("win-ipconfig"), j)
+        check("GET progress 返回顶层 serverNow",
+              isinstance(j.get("serverNow"), int) and abs(j["serverNow"] - int(time.time() * 1000)) < 300000,
+              {"serverNow": j.get("serverNow"), "now": int(time.time() * 1000)})
 
         # P1：重置 -> 新完成 -> 旧页面晚到，必须保留新完成
         new_at = tomb2 + 2000
@@ -159,6 +165,9 @@ def main():
         code, j = call("POST", "/api/lab/progress/step-reset",
                        {"lab": "all", "stepId": "ch1-assess-connect"}, student)
         check("综合任务 → 400", code == 400 and j.get("error") == "综合任务请用 assess-reset", (code, j))
+        code, j = call("POST", "/api/lab/progress/step-reset",
+                       {"lab": "plc", "stepId": "t1-output"}, student)
+        check("PLC 不适用 → 400", code == 400 and j.get("error") == "综合任务请用 assess-reset", (code, j))
         code, j = call("POST", "/api/lab/progress/step-reset",
                        {"lab": "all", "stepId": "win-ipconfig"}, TEACHER)
         check("教师 → 403", code == 403, (code, j))
