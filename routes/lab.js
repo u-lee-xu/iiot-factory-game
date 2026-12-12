@@ -366,7 +366,7 @@ router.get('/progress', requireAuth, progressLimiter, (req, res) => {
   }
   const lab = normalizeLab(req.query.lab);
   if (!lab || !getLabConfig(lab)) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
-  res.json({ ok: true, data: db.getLabProgress(req.session.name, lab) });
+  res.json({ ok: true, data: db.getLabProgress(req.session.name, lab), serverNow: Date.now() });
 });
 
 router.put('/progress', requireAuth, progressLimiter, (req, res) => {
@@ -604,6 +604,10 @@ router.post('/progress/step-reset', requireAuth, progressLimiter, (req, res) => 
   const lab = normalizeLab(body.lab);
   const cfg = lab ? getLabConfig(lab) : null;
   if (!cfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  // PLC 任务全部是综合评分任务，没有“非综合步骤”，明确拒绝避免虚假能力
+  if (lab === 'plc') {
+    return res.status(400).json({ ok: false, error: '综合任务请用 assess-reset' });
+  }
   const stepId = String(body.stepId || '');
   if (!cfg.ids || !cfg.ids.has(stepId)) {
     return res.status(400).json({ ok: false, error: '未知的任务步骤' });
@@ -612,7 +616,7 @@ router.post('/progress/step-reset', requireAuth, progressLimiter, (req, res) => 
     return res.status(400).json({ ok: false, error: '综合任务请用 assess-reset' });
   }
   const saved = db.resetLabStep(req.session.name, lab, stepId);
-  res.json({ ok: true, data: saved });
+  res.json({ ok: true, data: saved, serverNow: Date.now() });
 });
 
 // 综合项目按题统计：提交数、通过率、平均分、平均提示档、平均用时
