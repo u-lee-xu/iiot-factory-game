@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "steps": [
+    {
+      "id": "other-assess",
+      "title": "其它综合任务",
+      "chapter": "ch1 其它",
+      "assessment": true,
+      "passScore": 60,
+      "checks": [
+        { "id": "other_check", "label": "其它检查", "weight": 100 }
+      ]
+    },
+    {
+      "id": "final-exam-lab",
+      "category": "exam",
+      "task": "期末实操 · 混合环境下的企业数据备份",
+      "title": "期末考试实操：混合环境下的企业数据备份（50分）",
+      "chapter": "期末考试 · 实操（50分）",
+      "assessment": true,
+      "maxScore": 50,
+      "passScore": 30,
+      "taskGroups": [
+        { "id": "task1", "label": "任务一", "checks": ["win_ip", "win_ping"] },
+        { "id": "task2", "label": "任务二", "checks": ["ssh_local", "backup_local", "backup_name", "backup_upload"] },
+        { "id": "task3", "label": "任务三", "checks": ["ssh_cloud", "restore_content", "restore_name", "restore_path"] },
+        { "id": "task4", "label": "任务四", "checks": ["log_created", "log_name", "log_time", "log_operator", "log_student_id", "log_backup_file"] }
+      ],
+      "checks": [
+        { "id": "win_ip", "label": "Windows 已用 ipconfig 查看本机 IPv4", "weight": 2 },
+        { "id": "win_ping", "label": "=公式检查", "weight": 2 },
+        { "id": "ssh_local", "label": "已从 Windows 登录本地生产服务器", "weight": 2 },
+        { "id": "backup_local", "label": "本地已生成备份且源文件仍在", "weight": 4 },
+        { "id": "backup_name", "label": "备份文件名符合规范", "weight": 2 },
+        { "id": "backup_upload", "label": "备份已上传到云端 /backup 且非空", "weight": 4 },
+        { "id": "ssh_cloud", "label": "已从 Windows 登录阿里云服务器", "weight": 2 },
+        { "id": "restore_content", "label": "/restore 已生成非空恢复文件", "weight": 4 },
+        { "id": "restore_name", "label": "恢复文件名符合规范", "weight": 2 },
+        { "id": "restore_path", "label": "恢复件在 /restore 且 /backup 原件保留", "weight": 4 },
+        { "id": "log_created", "label": "已创建非空日志文件", "weight": 4 },
+        { "id": "log_name", "label": "日志文件名符合 学号_backup.log", "weight": 4 },
+        { "id": "log_time", "label": "日志含备份完成时间", "weight": 4 },
+        { "id": "log_operator", "label": "日志含操作人姓名", "weight": 3 },
+        { "id": "log_student_id", "label": "日志含学号", "weight": 3 },
+        { "id": "log_backup_file", "label": "日志含规范备份文件名", "weight": 4 }
+      ]
+    }
+  ]
+}

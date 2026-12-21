@@ -51,6 +51,7 @@ const projectLimiter = rateLimit({
 router.use((req, res, next) => {
   if (req.path === '/progress' || req.path.indexOf('/progress/') === 0 ||
       req.path === '/project' ||
+      req.path === '/exam-export.csv' || req.path === '/exam-export-checks.csv' ||
       req.path.indexOf('/assess-stats') === 0 || req.path.indexOf('/assess-check-stats') === 0) {
     return next();   // 进度、工程与教师统计接口鉴权后再限流（机房 NAT 下避免共用 IP 桶）
   }
@@ -60,6 +61,26 @@ router.use((req, res, next) => {
 // ── 沙盒步骤白名单：分母和步骤 id 以服务端配置为准，不信客户端传的 total ──
 const LABS_DIR = path.join(__dirname, '..', 'public', 'textbook', 'labs');
 const labCache = new Map();
+// 校验 taskGroups：只保留字符串 id/label，checks 只保留当前步骤白名单内的 id
+function normalizeTaskGroups(rawGroups, checks) {
+  if (!Array.isArray(rawGroups)) return [];
+  const allowed = new Set((checks || []).map((c) => String(c.id)));
+  const out = [];
+  const seen = new Set();
+  rawGroups.forEach((g) => {
+    if (!g || typeof g !== 'object') return;
+    const id = typeof g.id === 'string' ? g.id.trim() : '';
+    const label = typeof g.label === 'string' ? g.label.trim() : '';
+    if (!id || !label || seen.has(id)) return;
+    const ids = Array.isArray(g.checks)
+      ? Array.from(new Set(g.checks.filter((x) => typeof x === 'string' && allowed.has(x))))
+      : [];
+    if (!ids.length) return;
+    seen.add(id);
+    out.push({ id, label, checks: ids });
+  });
+  return out;
+}
 function getLabConfig(lab) {
   if (!/^[a-z0-9_-]{1,32}$/.test(lab)) return null;
   const file = path.join(LABS_DIR, lab + '.json');
@@ -112,6 +133,8 @@ function getLabConfig(lab) {
           label: String(task.title || task.id).slice(0, 12),
           title: String(task.title || ''),
           chapter: '',
+          category: typeof task.category === 'string' ? task.category : '',
+          taskGroups: normalizeTaskGroups(task.taskGroups, checks),
           checks
         });
       });
@@ -135,6 +158,8 @@ function getLabConfig(lab) {
           label: short,
           title: String(s.title || ''),
           chapter,
+          category: typeof s.category === 'string' ? s.category : '',
+          taskGroups: normalizeTaskGroups(s.taskGroups, checks),
           checks
         });
       });
@@ -840,6 +865,180 @@ router.get('/progress.csv', requireAuth, requireTeacher, progressLimiter, (req, 
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="lab-progress-' + stamp + '.csv"');
   res.send('\ufeff' + lines.join('\r\n'));
+});
+
+// ── 期末实操成绩单独导出（只读，仅教师）──
+function csvEsc(v) {
+  let s = String(v == null ? '' : v);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+function formatExamTime(ms) {
+  const d = new Date(Number(ms));
+  if (!Number.isFinite(d.getTime())) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' +
+    p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function buildExamGroups(ac) {
+  const checksById = new Map((ac.checks || []).map((c) => [String(c.id), c]));
+  return (ac.taskGroups || []).map((g) => {
+    const checks = (g.checks || []).map((id) => checksById.get(String(id))).filter(Boolean);
+    return {
+      id: g.id,
+      label: g.label,
+      checks,
+      max: checks.reduce((a, c) => a + (Number(c.weight) || 0), 0)
+    };
+  });
+}
+function buildExamRecord(r, step, ac, groups) {
+  const scores = r.scores && typeof r.scores === 'object' ? r.scores : {};
+  const itemsMap = r.assessItems && typeof r.assessItems === 'object' ? r.assessItems : {};
+  const rec = itemsMap[step];
+  const hasScore = Object.prototype.hasOwnProperty.call(scores, step);
+  const hasItems = !!(rec && typeof rec === 'object');
+  const submitted = hasScore || hasItems;
+  const rawScore = hasScore ? Number(scores[step]) : 0;
+  const total = submitted
+    ? Math.round(Math.max(0, Math.min(Number(ac.maxScore) || 0, Number.isFinite(rawScore) ? rawScore : 0)))
+    : '';
+  const itemOk = new Map();
+  if (hasItems && Array.isArray(rec.items)) {
+    rec.items.forEach((it) => {
+      if (it && it.id) itemOk.set(String(it.id), it.ok === true);
+    });
+  }
+  const groupScores = groups.map((g) => {
+    if (!hasItems) return '';
+    let sum = 0;
+    g.checks.forEach((ck) => {
+      if (itemOk.get(String(ck.id)) === true) sum += Number(ck.weight) || 0;
+    });
+    return Math.min(g.max, sum);
+  });
+  const submitTime = submitted
+    ? (hasItems && Number(rec.at) > 0 ? formatExamTime(rec.at) : (r.updatedAt || ''))
+    : '';
+  const updated = r.updatedAt || '';
+  const ms = Number(r.assessMs && r.assessMs[step]);
+  const duration = submitted && Number.isFinite(ms) && ms > 0 ? (ms / 60000).toFixed(1) : '';
+  return {
+    submitted,
+    hasItems,
+    itemOk,
+    total,
+    groupScores,
+    submitTime,
+    updated,
+    duration
+  };
+}
+function resolveExamExport(req, res, defaultScope) {
+  const rawLab = req.query.lab == null || req.query.lab === '' ? 'all' : String(req.query.lab);
+  const lab = normalizeLab(rawLab);
+  if (!lab || lab !== 'all') {
+    res.status(400).json({ ok: false, error: '仅支持 all 沙盒' });
+    return null;
+  }
+  const cfg = getLabConfig(lab);
+  if (!cfg) {
+    res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+    return null;
+  }
+  const step = String(req.query.step || '');
+  if (!/^[a-z0-9_-]{1,32}$/.test(step)) {
+    res.status(400).json({ ok: false, error: '缺少或非法的 step' });
+    return null;
+  }
+  const ac = cfg.assess && cfg.assess.get(step);
+  if (!ac) {
+    res.status(400).json({ ok: false, error: '未知的考试步骤' });
+    return null;
+  }
+  const hasGroups = Array.isArray(ac.taskGroups) && ac.taskGroups.length > 0;
+  if (!(ac.category === 'exam' || hasGroups)) {
+    res.status(400).json({ ok: false, error: '该步骤不是考试步骤' });
+    return null;
+  }
+  const scope = req.query.scope == null || req.query.scope === '' ? defaultScope : String(req.query.scope);
+  if (scope !== 'all' && scope !== 'submitted') {
+    res.status(400).json({ ok: false, error: 'scope 仅支持 all 或 submitted' });
+    return null;
+  }
+  const classFilter = req.query.class != null ? String(req.query.class) : '';
+  const targetClass = classFilter === '未分班' ? '' : classFilter;
+  let rows = db.listLabProgress('all');
+  if (classFilter !== '') rows = rows.filter((r) => String(r.className || '') === targetClass);
+  const groups = buildExamGroups(ac);
+  const prepared = rows.map((r) => ({ r, rec: buildExamRecord(r, step, ac, groups) }));
+  const filtered = scope === 'submitted' ? prepared.filter((x) => x.rec.submitted) : prepared;
+  return { step, ac, groups, rows: filtered };
+}
+function sendExamCsv(res, lines, filename) {
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="' + filename + '"');
+  res.send('\ufeff' + lines.join('\r\n'));
+}
+
+router.get('/exam-export.csv', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const ctx = resolveExamExport(req, res, 'all');
+  if (!ctx) return;
+  const { step, ac, groups, rows } = ctx;
+  const head = ['姓名', '学号', '班级', '是否提交', '总分（满分' + ac.maxScore + '）']
+    .concat(groups.map((g) => g.label + '得分（' + g.max + '）'))
+    .concat(['提交时间', '最近更新', '用时（分钟）']);
+  const lines = [head.map(csvEsc).join(',')];
+  rows.forEach(({ r, rec }) => {
+    const row = [r.name, r.studentId || '', r.className || '', rec.submitted ? '是' : '否', rec.total];
+    rec.groupScores.forEach((s) => row.push(s));
+    row.push(rec.submitTime, rec.updated, rec.duration);
+    lines.push(row.map(csvEsc).join(','));
+  });
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  sendExamCsv(res, lines, 'final-exam-' + step + '-' + stamp + '.csv');
+});
+
+router.get('/exam-export-checks.csv', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const ctx = resolveExamExport(req, res, 'submitted');
+  if (!ctx) return;
+  const { step, ac, groups, rows } = ctx;
+  const ordered = [];
+  const seen = new Set();
+  groups.forEach((g) => {
+    g.checks.forEach((ck) => {
+      if (seen.has(ck.id)) return;
+      seen.add(ck.id);
+      ordered.push({ ck, group: g.label });
+    });
+  });
+  (ac.checks || []).forEach((ck) => {
+    if (seen.has(ck.id)) return;
+    seen.add(ck.id);
+    ordered.push({ ck, group: '' });
+  });
+  const head = ['姓名', '学号', '班级', '任务分组', '评分点ID', '评分点', '分值', '是否达成', '得分', '提交时间', '总分（满分' + ac.maxScore + '）'];
+  const lines = [head.map(csvEsc).join(',')];
+  rows.forEach(({ r, rec }) => {
+    ordered.forEach(({ ck, group }) => {
+      let achieved = '';
+      let got = '';
+      if (rec.submitted && rec.hasItems) {
+        const ok = rec.itemOk.get(String(ck.id)) === true;
+        achieved = ok ? '是' : '否';
+        got = ok ? (Number(ck.weight) || 0) : 0;
+      }
+      lines.push([
+        r.name, r.studentId || '', r.className || '', group,
+        ck.id, ck.label || ck.id, Number(ck.weight) || 0,
+        achieved, got, rec.submitTime, rec.total
+      ].map(csvEsc).join(','));
+    });
+  });
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  sendExamCsv(res, lines, 'final-exam-' + step + '-checks-' + stamp + '.csv');
 });
 
 module.exports = router;

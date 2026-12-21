@@ -182,6 +182,8 @@ tbody tr:last-child td { border-bottom: none; }
         </select>
       </label>
       <button class="btn" onclick="exportLabCsv()">📥 导出沙盒成绩 CSV</button>
+      <button class="btn" onclick="exportExamCsv()">📥 导出期末实操成绩 CSV</button>
+      <button class="btn" onclick="exportExamDetailCsv()">📥 导出期末实操分项 CSV</button>
       <button class="btn secondary" onclick="loadLabProgress()">🔄 刷新</button>
     </h2>
     <div id="labSectionDesc" style="font-size:16px;color:#6b7280">教材网页沙盒 /textbook/labs/all 的完成情况，学生登录沙盒后自动同步。</div>
@@ -279,6 +281,7 @@ const DEFAULT_ASC = { name: true, sid: true, xp: false, pct: false, login: false
 const STUDENT_COLLAPSED_KEY = 'teacherStudentCollapsed';
 const LAB_COLLAPSED_KEY = 'teacherLabCollapsed';
 const LAB_FILTER_KEY = 'teacherLabClassFilter';
+const EXAM_STEP_ID = 'final-exam-lab';
 const LAB_DEFAULT_ASC = { name: true, sid: true, done: false, pct: false, avg: false, duration: true, updated: false };
 function loadCollapsedSet(key) {
   try {
@@ -930,6 +933,39 @@ async function exportLabCsv() {
   a.click();
   a.remove();
   URL.revokeObjectURL(url);
+}
+
+function examExportQuery(scope) {
+  const parts = ['step=' + encodeURIComponent(EXAM_STEP_ID), 'scope=' + scope];
+  if (labClassFilter && labClassFilter !== 'all') {
+    parts.push('class=' + encodeURIComponent(labClassFilter));
+  }
+  return parts.join('&');
+}
+async function downloadExamCsv(path, filename) {
+  const res = await fetch(API + path, {
+    headers: { 'Authorization': 'Bearer ' + getToken() }
+  });
+  if (!res.ok) { showToast('导出失败，请重新登录或确认考试步骤配置', 'error'); return; }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+async function exportExamCsv() {
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  await downloadExamCsv('/lab/exam-export.csv?' + examExportQuery('all'),
+    'final-exam-' + EXAM_STEP_ID + '-' + date + '.csv');
+}
+async function exportExamDetailCsv() {
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  await downloadExamCsv('/lab/exam-export-checks.csv?' + examExportQuery('submitted'),
+    'final-exam-' + EXAM_STEP_ID + '-checks-' + date + '.csv');
 }
 
 // ===== 学生问卷 =====
