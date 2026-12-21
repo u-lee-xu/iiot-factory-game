@@ -44,6 +44,39 @@
         { "id": "log_student_id", "label": "日志含学号", "weight": 3 },
         { "id": "log_backup_file", "label": "日志含规范备份文件名", "weight": 4 }
       ]
+    },
+    {
+      "id": "final-exam-lab-b",
+      "category": "exam",
+      "task": "期末实操 B 卷 · 产线巡检数据上报与归档",
+      "title": "期末考试实操 B 卷：产线巡检数据上报与归档（50分）",
+      "chapter": "期末考试 · 实操 B 卷（50分）",
+      "assessment": true,
+      "maxScore": 50,
+      "passScore": 30,
+      "taskGroups": [
+        { "id": "b_task1", "label": "任务一", "checks": ["b_inspect_win", "b_inspect_ping"] },
+        { "id": "b_task2", "label": "任务二", "checks": ["b_ssh_local", "b_collect_local", "b_report_name", "b_report_upload"] },
+        { "id": "b_task3", "label": "任务三", "checks": ["b_ssh_cloud", "b_archive_content", "b_archive_name", "b_archive_keep"] },
+        { "id": "b_task4", "label": "任务四", "checks": ["b_log_created", "b_log_name", "b_log_time", "b_log_operator", "b_log_student"] }
+      ],
+      "checks": [
+        { "id": "b_inspect_win", "label": "Windows 已查看产线巡检入口", "weight": 2 },
+        { "id": "b_inspect_ping", "label": "Windows 已 ping 通产线网关", "weight": 2 },
+        { "id": "b_ssh_local", "label": "已登录本地产线服务器", "weight": 2 },
+        { "id": "b_collect_local", "label": "本地已生成巡检采集文件", "weight": 4 },
+        { "id": "b_report_name", "label": "上报文件名符合规范", "weight": 2 },
+        { "id": "b_report_upload", "label": "巡检报告已上传到云端 /backup", "weight": 4 },
+        { "id": "b_ssh_cloud", "label": "已登录云端归档服务器", "weight": 2 },
+        { "id": "b_archive_content", "label": "/restore 已生成非空归档文件", "weight": 4 },
+        { "id": "b_archive_name", "label": "归档文件名符合规范", "weight": 2 },
+        { "id": "b_archive_keep", "label": "归档保留且原上报文件仍在", "weight": 4 },
+        { "id": "b_log_created", "label": "已创建非空巡检日志", "weight": 4 },
+        { "id": "b_log_name", "label": "日志文件名符合规范", "weight": 4 },
+        { "id": "b_log_time", "label": "日志含巡检时间且格式正确", "weight": 4 },
+        { "id": "b_log_operator", "label": "日志含操作人姓名", "weight": 5 },
+        { "id": "b_log_student", "label": "日志含学号", "weight": 5 }
+      ]
     }
   ]
 }

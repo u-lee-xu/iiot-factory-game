@@ -181,6 +181,12 @@ tbody tr:last-child td { border-bottom: none; }
           <option value="all">全部班级</option>
         </select>
       </label>
+      <label style="font-size:15px;font-weight:normal;color:#374151">期末卷别：
+        <select id="examStepSelect" style="font-size:15px;padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#213547">
+          <option value="final-exam-lab">期末 A 卷 · 边缘网关配置发布</option>
+          <option value="final-exam-lab-b">期末 B 卷 · 产线巡检数据上报与归档</option>
+        </select>
+      </label>
       <button class="btn" onclick="exportLabCsv()">📥 导出沙盒成绩 CSV</button>
       <button class="btn" onclick="exportExamCsv()">📥 导出期末实操成绩 CSV</button>
       <button class="btn" onclick="exportExamDetailCsv()">📥 导出期末实操分项 CSV</button>
@@ -281,7 +287,10 @@ const DEFAULT_ASC = { name: true, sid: true, xp: false, pct: false, login: false
 const STUDENT_COLLAPSED_KEY = 'teacherStudentCollapsed';
 const LAB_COLLAPSED_KEY = 'teacherLabCollapsed';
 const LAB_FILTER_KEY = 'teacherLabClassFilter';
-const EXAM_STEP_ID = 'final-exam-lab';
+function examStepId() {
+  const sel = $('examStepSelect');
+  return (sel && sel.value) || 'final-exam-lab';
+}
 const LAB_DEFAULT_ASC = { name: true, sid: true, done: false, pct: false, avg: false, duration: true, updated: false };
 function loadCollapsedSet(key) {
   try {
@@ -936,7 +945,7 @@ async function exportLabCsv() {
 }
 
 function examExportQuery(scope) {
-  const parts = ['step=' + encodeURIComponent(EXAM_STEP_ID), 'scope=' + scope];
+  const parts = ['step=' + encodeURIComponent(examStepId()), 'scope=' + scope];
   if (labClassFilter && labClassFilter !== 'all') {
     parts.push('class=' + encodeURIComponent(labClassFilter));
   }
@@ -959,13 +968,15 @@ async function downloadExamCsv(path, filename) {
 }
 async function exportExamCsv() {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const step = examStepId();
   await downloadExamCsv('/lab/exam-export.csv?' + examExportQuery('all'),
-    'final-exam-' + EXAM_STEP_ID + '-' + date + '.csv');
+    'final-exam-' + step + '-' + date + '.csv');
 }
 async function exportExamDetailCsv() {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const step = examStepId();
   await downloadExamCsv('/lab/exam-export-checks.csv?' + examExportQuery('submitted'),
-    'final-exam-' + EXAM_STEP_ID + '-checks-' + date + '.csv');
+    'final-exam-' + step + '-checks-' + date + '.csv');
 }
 
 // ===== 学生问卷 =====
