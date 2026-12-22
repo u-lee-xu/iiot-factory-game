@@ -81,6 +81,24 @@ function normalizeTaskGroups(rawGroups, checks) {
   });
   return out;
 }
+// 顶层考试访问控制：兼容 camelCase/snake_case，白名单只保留非空字符串
+function normalizeExamAccess(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const bool = (v) => typeof v === 'boolean' ? v : null;
+  const requireLoginRaw = raw.requireLogin !== undefined ? raw.requireLogin : raw.require_login;
+  const requireLogin = bool(requireLoginRaw);
+  const toList = (v) => Array.isArray(v)
+    ? Array.from(new Set(v.filter((x) => (typeof x === 'string' || typeof x === 'number') && String(x).trim() !== '')
+      .map((x) => String(x).trim())))
+    : [];
+  const namesRaw = raw.allowedStudents !== undefined ? raw.allowedStudents : raw.allowed_students;
+  const idsRaw = raw.allowedStudentIds !== undefined ? raw.allowedStudentIds : raw.allowed_student_ids;
+  return {
+    requireLogin: requireLogin === null ? true : requireLogin,
+    allowedStudents: toList(namesRaw),
+    allowedStudentIds: toList(idsRaw)
+  };
+}
 function getLabConfig(lab) {
   if (!/^[a-z0-9_-]{1,32}$/.test(lab)) return null;
   const file = path.join(LABS_DIR, lab + '.json');
@@ -164,11 +182,24 @@ function getLabConfig(lab) {
         });
       });
     }
+    const examAccess = normalizeExamAccess(cfg.examAccess !== undefined ? cfg.examAccess : cfg.exam_access);
+    // 所有 category=exam 的步骤 id（即使不是 assessment 也纳入访问控制）
+    const examIds = new Set();
+    const collectExam = (list) => {
+      (Array.isArray(list) ? list : []).forEach((s) => {
+        if (s && s.category === 'exam' && s.id) examIds.add(String(s.id));
+      });
+    };
+    collectExam(steps);
+    if (isPlc) collectExam(cfg.tasks);
+    assess.forEach((ac, id) => { if (ac && ac.category === 'exam') examIds.add(String(id)); });
     const val = {
       ids: new Set(steps.map((s) => String(s.id))),
       total: steps.length,
       assess,
-      plc: isPlc
+      plc: isPlc,
+      examAccess,
+      examIds
     };
     labCache.set(lab, { stamp, val });
     return val;
@@ -399,16 +430,65 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   if (req.session.role !== 'student') {
     return res.status(403).json({ ok: false, error: '仅学生可保存沙盒进度' });
   }
-  const body = req.body || {};
+  let body = req.body || {};
   const lab = normalizeLab(body.lab);
   const labCfg = lab ? getLabConfig(lab) : null;
   if (!labCfg) return res.status(400).json({ ok: false, error: '未知的沙盒配置' });
+  const assessCfg = labCfg.assess || new Map();
+  const isPlc = lab === 'plc';
+
+  // 考试访问控制：未授权学生对 category=exam 步骤静默过滤，不影响同请求普通步骤
+  let filteredSteps = new Set();
+  const examAccess = labCfg.examAccess;
+  if (examAccess) {
+    const hasLists = examAccess.allowedStudents.length > 0 || examAccess.allowedStudentIds.length > 0;
+    const needControl = examAccess.requireLogin !== false || hasLists;
+    if (needControl) {
+      let allowed = true; // 仅 requireLogin=true 且白名单为空时，登录学生即通过
+      if (hasLists) {
+        const stu = db.findStudent(req.session.name);
+        const name = stu ? stu.name : req.session.name;
+        const sid = stu && stu.student_id ? String(stu.student_id) : '';
+        allowed = (examAccess.allowedStudents.length > 0 && examAccess.allowedStudents.includes(name)) ||
+          (examAccess.allowedStudentIds.length > 0 && sid !== '' && examAccess.allowedStudentIds.includes(sid));
+      }
+      if (!allowed) {
+        const blocked = labCfg.examIds || new Set();
+        if (blocked.size) {
+          const filterMap = (obj) => {
+            if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { out: obj, dropped: 0 };
+            const out = {};
+            let dropped = 0;
+            Object.keys(obj).forEach((k) => {
+              if (blocked.has(String(k))) { filteredSteps.add(String(k)); dropped += 1; return; }
+              out[k] = obj[k];
+            });
+            return { out, dropped };
+          };
+          const clone = Object.assign({}, body);
+          if (body.done && typeof body.done === 'object' && !Array.isArray(body.done)) clone.done = filterMap(body.done).out;
+          if (body.doneAt && typeof body.doneAt === 'object' && !Array.isArray(body.doneAt)) clone.doneAt = filterMap(body.doneAt).out;
+          if (body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta)) {
+            const m = Object.assign({}, body.meta);
+            ['scores', 'hintsUsed', 'assessMs', 'assessItems', 'hints', 'assessTouch'].forEach((key) => {
+              if (body.meta[key] && typeof body.meta[key] === 'object' && !Array.isArray(body.meta[key])) {
+                const r = filterMap(body.meta[key]);
+                // 只含被过滤的考试键时不要用空对象覆盖已有普通步骤 meta
+                if (r.dropped && !Object.keys(r.out).length) delete m[key];
+                else m[key] = r.out;
+              }
+            });
+            clone.meta = m;
+          }
+          body = clone;
+        }
+      }
+    }
+  }
 
   // 只认服务端配置里的步骤 id；分母也用服务端步数，不信客户端 total
   const rawMeta = body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta) ? body.meta : {};
   const rawScores = rawMeta.scores && typeof rawMeta.scores === 'object' && !Array.isArray(rawMeta.scores) ? rawMeta.scores : {};
-  const assessCfg = labCfg.assess || new Map();
-  const isPlc = lab === 'plc';
 
   // PLC 成绩：只信 assessItems，按配置权重重算；客户端 scores 仅作兼容输入
   let plcRecomputed = null;
@@ -564,7 +644,9 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
     done: cleanDone, doneAt: cleanDoneAt, total, startedAt, meta,
     reset: !!body.reset, resetAt: Number(body.resetAt) || 0
   }, { ip: req.ip, ua: req.get('User-Agent') || '' });
-  res.json({ ok: true, data: saved });
+  const resp = { ok: true, data: saved };
+  if (filteredSteps.size) resp.filtered = Array.from(filteredSteps);
+  res.json(resp);
 });
 
 // 综合任务分项：把 scores 按配置展开成 [ {label, score, max, passed, done} ]

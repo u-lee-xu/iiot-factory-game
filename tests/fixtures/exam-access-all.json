@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "examAccess": {
+    "requireLogin": true,
+    "allowedStudents": ["白名单姓名"],
+    "allowedStudentIds": ["2025001", "2523161106"]
+  },
+  "steps": [
+    {
+      "id": "final-exam-lab",
+      "category": "exam",
+      "task": "期末实操（测试夹具）",
+      "title": "期末考试实操：权限控制测试（50分）",
+      "chapter": "期末考试 · 实操（50分）",
+      "assessment": true,
+      "maxScore": 50,
+      "passScore": 30,
+      "taskGroups": [
+        {
+          "id": "exam_task1",
+          "label": "任务一",
+          "checks": ["exam_ip", "exam_ssh", "exam_backup"]
+        }
+      ],
+      "checks": [
+        { "id": "exam_ip", "label": "Windows 已查看本机 IP", "weight": 10 },
+        { "id": "exam_ssh", "label": "已登录本地服务器", "weight": 20 },
+        { "id": "exam_backup", "label": "备份已上传云端", "weight": 20 }
+      ]
+    },
+    {
+      "id": "normal-step",
+      "title": "普通步骤",
+      "chapter": "ch1 普通步骤"
+    },
+    {
+      "id": "normal-assess",
+      "title": "普通综合任务",
+      "chapter": "ch1 普通综合任务",
+      "assessment": true,
+      "maxScore": 100,
+      "passScore": 60,
+      "checks": [
+        { "id": "normal_check", "label": "普通检查项", "weight": 100 }
+      ]
+    }
+  ]
+}
