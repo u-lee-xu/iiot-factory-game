@@ -198,6 +198,44 @@ tbody tr:last-child td { border-bottom: none; }
     <div class="loading">加载中...</div>
   </section>
 
+  <!-- 期末实操考试开放控制 -->
+  <section class="controls" id="examAccessSection" style="margin-top:28px">
+    <h2>
+      🔐 期末实操考试开放控制
+      <button class="btn secondary" onclick="loadExamAccessConfig()">🔄 刷新</button>
+    </h2>
+    <div class="table-wrap" style="padding:16px">
+      <div id="examAccessStatus" style="font-size:16px;color:#374151">加载中...</div>
+      <div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:14px;font-size:16px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="examAccessOpen" style="width:18px;height:18px">
+          开放期末考试
+        </label>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="examAccessRequireLogin" style="width:18px;height:18px">
+          必须登录后才能参加
+        </label>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:14px">
+        <label style="display:flex;flex-direction:column;gap:6px;font-size:15px;color:#374151">
+          姓名白名单（每行或逗号分隔）
+          <textarea id="examAccessStudents" rows="5" placeholder="例如：张三&#10;徐雯" style="width:100%;padding:10px;border:1px solid #e2e2e3;border-radius:6px;font-family:inherit;font-size:15px;color:#213547;resize:vertical"></textarea>
+        </label>
+        <label style="display:flex;flex-direction:column;gap:6px;font-size:15px;color:#374151">
+          学号白名单（每行或逗号分隔）
+          <textarea id="examAccessStudentIds" rows="5" placeholder="例如：2025001&#10;2523161106" style="width:100%;padding:10px;border:1px solid #e2e2e3;border-radius:6px;font-family:inherit;font-size:15px;color:#213547;resize:vertical"></textarea>
+        </label>
+      </div>
+      <div style="font-size:14px;color:#6b7280;line-height:1.7;margin-top:10px">
+        说明：姓名白名单命中姓名，学号白名单命中数据库学号，满足任一即可参加。白名单留空且勾选“必须登录”时，表示所有已登录学生都可以参加；未登录始终不能写入考试进度。仅作用于期末实操 A/B 两卷，不影响综合项目一/二。保存后立即生效。
+      </div>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px">
+        <button class="btn primary" id="examAccessSaveBtn" onclick="saveExamAccessConfig()">保存设置</button>
+        <span id="examAccessUpdated" style="font-size:14px;color:#6b7280"></span>
+      </div>
+    </div>
+  </section>
+
   <!-- 综合项目按题统计 -->
   <section class="controls" style="margin-top:28px">
     <h2>
@@ -927,6 +965,64 @@ async function loadLabProgress() {
   renderLabTable();
 }
 
+// ===== 期末实操考试开放控制 =====
+let examAccessConfigCache = null;
+function splitExamAccessList(v) {
+  return String(v || '').split(/[\n,，;；]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+}
+async function loadExamAccessConfig() {
+  const status = $('examAccessStatus');
+  if (!status) return;
+  const data = await api('/lab/exam-access/config');
+  if (!data) return;
+  if (!data.ok) {
+    status.textContent = data.error || '加载考试开放配置失败';
+    return;
+  }
+  const c = data.data || {};
+  examAccessConfigCache = c;
+  $('examAccessOpen').checked = c.open !== false;
+  $('examAccessRequireLogin').checked = c.requireLogin !== false;
+  $('examAccessStudents').value = (c.allowedStudents || []).join('\n');
+  $('examAccessStudentIds').value = (c.allowedStudentIds || []).join('\n');
+  const openText = c.open !== false
+    ? '<span style="color:#16a34a;font-weight:600">已开放</span>'
+    : '<span style="color:#dc2626;font-weight:600">已关闭</span>';
+  const names = (c.allowedStudents || []).join('、') || '（空）';
+  const ids = (c.allowedStudentIds || []).join('、') || '（空）';
+  const loginText = c.requireLogin !== false ? '必须登录' : '不要求登录';
+  const srcText = c.overridden ? '后台覆盖配置' : '默认配置（all.json / 内置）';
+  status.innerHTML = '<b>当前状态：</b>' + openText +
+    '　<b>登录要求：</b>' + loginText +
+    '　<b>来源：</b>' + esc(srcText) +
+    '<div style="margin-top:6px;color:#6b7280;font-size:14px">姓名白名单：' + esc(names) +
+    '<br>学号白名单：' + esc(ids) +
+    '<br>生效步骤：' + esc((c.steps || []).join('、') || '（空）') + '</div>';
+  $('examAccessUpdated').textContent = c.updatedAt ? '最后更新时间：' + c.updatedAt : '尚未通过后台保存，当前使用默认配置';
+}
+async function saveExamAccessConfig() {
+  const btn = $('examAccessSaveBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const body = {
+      open: $('examAccessOpen').checked,
+      requireLogin: $('examAccessRequireLogin').checked,
+      allowedStudents: splitExamAccessList($('examAccessStudents').value),
+      allowedStudentIds: splitExamAccessList($('examAccessStudentIds').value),
+    };
+    if (examAccessConfigCache && Array.isArray(examAccessConfigCache.steps)) {
+      body.steps = examAccessConfigCache.steps;
+    }
+    const data = await api('/lab/exam-access/config', { method: 'PUT', body: JSON.stringify(body) });
+    if (!data) return;
+    if (!data.ok) { showToast(data.error || '保存失败', 'error'); return; }
+    showToast('考试开放设置已保存，立即生效', 'success');
+    await loadExamAccessConfig();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function exportLabCsv() {
   const lab = labSel();
   const res = await fetch(API + '/lab/progress.csv?lab=' + lab, {
@@ -1126,6 +1222,7 @@ function logout(){ sessionStorage.clear(); window.location.href='/textbook/admin
   updateLabTexts();
   // 各区块独立加载：一个失败不影响其它区块
   loadLabProgress().catch(function (e) { console.error('loadLabProgress', e); });
+  loadExamAccessConfig().catch(function (e) { console.error('loadExamAccessConfig', e); });
   loadAssessStats().catch(function (e) { console.error('loadAssessStats', e); });
   loadAssessCheckStats().catch(function (e) { console.error('loadAssessCheckStats', e); });
   loadSurvey().catch(function (e) { console.error('loadSurvey', e); });

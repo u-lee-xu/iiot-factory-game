@@ -1,5 +1,11 @@
 {
   "version": 1,
+  "examAccess": {
+    "open": true,
+    "requireLogin": false,
+    "allowedStudents": [],
+    "allowedStudentIds": []
+  },
   "steps": [
     {
       "id": "other-assess",

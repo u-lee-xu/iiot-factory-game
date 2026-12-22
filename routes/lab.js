@@ -51,9 +51,10 @@ const projectLimiter = rateLimit({
 router.use((req, res, next) => {
   if (req.path === '/progress' || req.path.indexOf('/progress/') === 0 ||
       req.path === '/project' ||
+      req.path === '/exam-access' || req.path.indexOf('/exam-access/') === 0 ||
       req.path === '/exam-export.csv' || req.path === '/exam-export-checks.csv' ||
       req.path.indexOf('/assess-stats') === 0 || req.path.indexOf('/assess-check-stats') === 0) {
-    return next();   // 进度、工程与教师统计接口鉴权后再限流（机房 NAT 下避免共用 IP 桶）
+    return next();   // 进度、考试开放、工程与教师统计接口鉴权后再限流（机房 NAT 下避免共用 IP 桶）
   }
   return labLimiter(req, res, next);
 });
@@ -81,23 +82,173 @@ function normalizeTaskGroups(rawGroups, checks) {
   });
   return out;
 }
-// 顶层考试访问控制：兼容 camelCase/snake_case，白名单只保留非空字符串
-function normalizeExamAccess(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const bool = (v) => typeof v === 'boolean' ? v : null;
+// 期末考试开放控制：默认值（后台未保存过配置时回退到 all.json；all.json 缺失时用内置默认）
+const DEFAULT_EXAM_STEPS = ['final-exam-lab', 'final-exam-lab-b'];
+const DEFAULT_EXAM_ACCESS = {
+  open: true,
+  requireLogin: true,
+  allowedStudents: ['张三', '徐雯'],
+  allowedStudentIds: ['2025001', '2523161106'],
+  steps: DEFAULT_EXAM_STEPS.slice()
+};
+const EXAM_ACCESS_EMPTY_BASE = {
+  open: true,
+  requireLogin: true,
+  allowedStudents: [],
+  allowedStudentIds: [],
+  steps: DEFAULT_EXAM_STEPS.slice()
+};
+const EXAM_ACCESS_LIMITS = { maxList: 500, maxItemLen: 64, maxSteps: 20 };
+
+function cloneExamAccess(cfg) {
+  const c = cfg && typeof cfg === 'object' ? cfg : {};
+  return {
+    open: c.open !== false,
+    requireLogin: c.requireLogin !== false,
+    allowedStudents: Array.isArray(c.allowedStudents) ? c.allowedStudents.slice() : [],
+    allowedStudentIds: Array.isArray(c.allowedStudentIds) ? c.allowedStudentIds.slice() : [],
+    steps: Array.isArray(c.steps) ? c.steps.slice() : DEFAULT_EXAM_STEPS.slice()
+  };
+}
+function normalizeStepList(v, fallback) {
+  if (!Array.isArray(v)) return Array.isArray(fallback) ? fallback.slice() : DEFAULT_EXAM_STEPS.slice();
+  const out = [];
+  const seen = new Set();
+  v.forEach((x) => {
+    if (typeof x !== 'string' && typeof x !== 'number') return;
+    const id = String(x).trim();
+    if (!/^[a-z0-9_-]{1,32}$/.test(id) || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  });
+  return out;
+}
+// 运行期解析（兼容 camelCase/snake_case，容错非数组/空项）
+function normalizeExamAccess(raw, fallback) {
+  const base = cloneExamAccess(fallback || EXAM_ACCESS_EMPTY_BASE);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  const bool = (v, d) => typeof v === 'boolean' ? v : d;
+  const toList = (v, d) => {
+    if (v === undefined) return d.slice();
+    if (!Array.isArray(v)) return [];
+    return Array.from(new Set(v.filter((x) => (typeof x === 'string' || typeof x === 'number') && String(x).trim() !== '')
+      .map((x) => String(x).trim())));
+  };
+  const openRaw = raw.open !== undefined ? raw.open : raw.isOpen;
   const requireLoginRaw = raw.requireLogin !== undefined ? raw.requireLogin : raw.require_login;
-  const requireLogin = bool(requireLoginRaw);
-  const toList = (v) => Array.isArray(v)
-    ? Array.from(new Set(v.filter((x) => (typeof x === 'string' || typeof x === 'number') && String(x).trim() !== '')
-      .map((x) => String(x).trim())))
-    : [];
   const namesRaw = raw.allowedStudents !== undefined ? raw.allowedStudents : raw.allowed_students;
   const idsRaw = raw.allowedStudentIds !== undefined ? raw.allowedStudentIds : raw.allowed_student_ids;
+  const stepsRaw = raw.steps !== undefined ? raw.steps : raw.allowed_steps;
   return {
-    requireLogin: requireLogin === null ? true : requireLogin,
-    allowedStudents: toList(namesRaw),
-    allowedStudentIds: toList(idsRaw)
+    open: bool(openRaw, base.open),
+    requireLogin: bool(requireLoginRaw, base.requireLogin),
+    allowedStudents: toList(namesRaw, base.allowedStudents),
+    allowedStudentIds: toList(idsRaw, base.allowedStudentIds),
+    steps: stepsRaw === undefined ? base.steps : normalizeStepList(stepsRaw, base.steps)
   };
+}
+// 动态配置：DB 后台覆盖优先；未保存过则回退 all.json 顶层 examAccess（缺省内置默认）
+function resolveExamAccess(labCfg) {
+  let stored = null;
+  try { stored = db.getLabExamAccess(); } catch (e) { stored = null; }
+  if (stored && stored.config) {
+    return {
+      config: normalizeExamAccess(stored.config, EXAM_ACCESS_EMPTY_BASE),
+      overridden: true,
+      source: 'override',
+      updatedAt: stored.updatedAt || ''
+    };
+  }
+  const fallback = labCfg && labCfg.examAccess ? labCfg.examAccess : DEFAULT_EXAM_ACCESS;
+  return {
+    config: normalizeExamAccess(fallback, EXAM_ACCESS_EMPTY_BASE),
+    overridden: false,
+    source: 'default',
+    updatedAt: ''
+  };
+}
+// 已登录学生是否允许参加考试；student 为 null 表示未登录/无效 token
+function isExamAccessAllowed(cfg, student) {
+  if (!cfg || !cfg.open) return false;
+  const hasLists = cfg.allowedStudents.length > 0 || cfg.allowedStudentIds.length > 0;
+  if (!student) return cfg.requireLogin === false && !hasLists;
+  if (hasLists) {
+    const name = student.name || '';
+    const sid = student.studentId ? String(student.studentId) : '';
+    return (cfg.allowedStudents.length > 0 && cfg.allowedStudents.includes(name)) ||
+      (cfg.allowedStudentIds.length > 0 && sid !== '' && cfg.allowedStudentIds.includes(sid));
+  }
+  return true; // 白名单为空：仅要求已登录（requireLogin=false 时未登录也放行，见上）
+}
+function getOptionalStudent(req) {
+  const auth = req.headers.authorization || '';
+  if (!auth.startsWith('Bearer ')) return null;
+  const token = auth.slice(7).trim();
+  if (!token) return null;
+  let session = null;
+  try { session = db.validateSession(token); } catch (e) { session = null; }
+  if (!session || session.role !== 'student') return null;
+  const stu = db.findStudent(session.name);
+  return {
+    name: stu ? stu.name : session.name,
+    studentId: stu && stu.student_id ? String(stu.student_id) : ''
+  };
+}
+function examAccessConfigResponse(config, overridden, updatedAt) {
+  const c = cloneExamAccess(config);
+  return {
+    open: c.open,
+    requireLogin: c.requireLogin,
+    allowedStudents: c.allowedStudents,
+    allowedStudentIds: c.allowedStudentIds,
+    steps: c.steps,
+    source: overridden ? 'override' : 'default',
+    overridden: !!overridden,
+    updatedAt: updatedAt || ''
+  };
+}
+function validateStrictStringList(raw, label) {
+  if (!Array.isArray(raw)) return { error: label + ' 必须为数组' };
+  if (raw.length > EXAM_ACCESS_LIMITS.maxList) {
+    return { error: label + ' 最多 ' + EXAM_ACCESS_LIMITS.maxList + ' 项' };
+  }
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (typeof item !== 'string') return { error: label + ' 只能包含字符串' };
+    const v = item.trim();
+    if (!v) continue;
+    if (v.length > EXAM_ACCESS_LIMITS.maxItemLen) {
+      return { error: label + ' 单项不能超过 ' + EXAM_ACCESS_LIMITS.maxItemLen + ' 个字符' };
+    }
+    if (/[\x00-\x1f\x7f<>]/.test(v) || /^[=+\-@]/.test(v)) {
+      return { error: label + ' 包含非法字符' };
+    }
+    if (seen.has(v)) continue;
+    seen.add(v);
+    out.push(v);
+    if (out.length > EXAM_ACCESS_LIMITS.maxList) {
+      return { error: label + ' 最多 ' + EXAM_ACCESS_LIMITS.maxList + ' 项' };
+    }
+  }
+  return { value: out };
+}
+function validateStrictSteps(raw) {
+  if (!Array.isArray(raw)) return { error: 'steps 必须为数组' };
+  if (raw.length > EXAM_ACCESS_LIMITS.maxSteps) {
+    return { error: 'steps 最多 ' + EXAM_ACCESS_LIMITS.maxSteps + ' 项' };
+  }
+  const out = [];
+  const seen = new Set();
+  for (const item of raw) {
+    if (typeof item !== 'string') return { error: 'steps 只能包含字符串' };
+    const v = item.trim();
+    if (!/^[a-z0-9_-]{1,32}$/.test(v)) return { error: 'steps 包含非法步骤 id' };
+    if (seen.has(v)) continue;
+    seen.add(v);
+    out.push(v);
+  }
+  return { value: out };
 }
 function getLabConfig(lab) {
   if (!/^[a-z0-9_-]{1,32}$/.test(lab)) return null;
@@ -182,7 +333,11 @@ function getLabConfig(lab) {
         });
       });
     }
-    const examAccess = normalizeExamAccess(cfg.examAccess !== undefined ? cfg.examAccess : cfg.exam_access);
+    const rawExamAccess = cfg.examAccess !== undefined ? cfg.examAccess : cfg.exam_access;
+    const hasStaticExamAccess = rawExamAccess && typeof rawExamAccess === 'object' && !Array.isArray(rawExamAccess);
+    const examAccess = hasStaticExamAccess
+      ? normalizeExamAccess(rawExamAccess, EXAM_ACCESS_EMPTY_BASE)
+      : cloneExamAccess(DEFAULT_EXAM_ACCESS);
     // 所有 category=exam 的步骤 id（即使不是 assessment 也纳入访问控制）
     const examIds = new Set();
     const collectExam = (list) => {
@@ -415,6 +570,80 @@ router.put('/project', requireAuth, projectLimiter, (req, res) => {
   }
 });
 
+// 沙盒前端：获取当前考试开放状态（公开；带有效学生 token 时按白名单计算，不泄露名单）
+router.get('/exam-access', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const resolved = resolveExamAccess(getLabConfig('all'));
+  const cfg = resolved.config;
+  const student = getOptionalStudent(req);
+  const allowed = isExamAccessAllowed(cfg, student);
+  res.json({
+    ok: true,
+    data: {
+      open: cfg.open,
+      requireLogin: cfg.requireLogin,
+      allowed,
+      steps: allowed ? cfg.steps.slice() : []
+    }
+  });
+});
+
+// 教师后台：读取完整考试开放配置
+router.get('/exam-access/config', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const resolved = resolveExamAccess(getLabConfig('all'));
+  res.json({
+    ok: true,
+    data: examAccessConfigResponse(resolved.config, resolved.overridden, resolved.updatedAt)
+  });
+});
+
+// 教师后台：保存考试开放配置（即时生效，持久化到 DB）
+router.put('/exam-access/config', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return res.status(400).json({ ok: false, error: '配置格式不正确' });
+  }
+  const current = resolveExamAccess(getLabConfig('all')).config;
+  const next = cloneExamAccess(current);
+  if (body.open !== undefined) {
+    if (typeof body.open !== 'boolean') return res.status(400).json({ ok: false, error: 'open 必须为布尔值' });
+    next.open = body.open;
+  }
+  if (body.requireLogin !== undefined) {
+    if (typeof body.requireLogin !== 'boolean') {
+      return res.status(400).json({ ok: false, error: 'requireLogin 必须为布尔值' });
+    }
+    next.requireLogin = body.requireLogin;
+  }
+  if (body.allowedStudents !== undefined) {
+    const r = validateStrictStringList(body.allowedStudents, 'allowedStudents');
+    if (r.error) return res.status(400).json({ ok: false, error: r.error });
+    next.allowedStudents = r.value;
+  }
+  if (body.allowedStudentIds !== undefined) {
+    const r = validateStrictStringList(body.allowedStudentIds, 'allowedStudentIds');
+    if (r.error) return res.status(400).json({ ok: false, error: r.error });
+    next.allowedStudentIds = r.value;
+  }
+  if (body.steps !== undefined) {
+    const r = validateStrictSteps(body.steps);
+    if (r.error) return res.status(400).json({ ok: false, error: r.error });
+    next.steps = r.value;
+  }
+  try {
+    const saved = db.setLabExamAccess(next);
+    const cfg = normalizeExamAccess(saved && saved.config ? saved.config : next, EXAM_ACCESS_EMPTY_BASE);
+    res.json({
+      ok: true,
+      data: examAccessConfigResponse(cfg, true, saved && saved.updatedAt ? saved.updatedAt : '')
+    });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: '保存失败' });
+  }
+});
+
 router.get('/progress', requireAuth, progressLimiter, (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (req.session.role !== 'student') {
@@ -437,52 +666,47 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   const assessCfg = labCfg.assess || new Map();
   const isPlc = lab === 'plc';
 
-  // 考试访问控制：未授权学生对 category=exam 步骤静默过滤，不影响同请求普通步骤
+  // 考试访问控制：按后台动态配置（DB 覆盖或 all.json 默认）过滤未授权学生的 exam step
   let filteredSteps = new Set();
-  const examAccess = labCfg.examAccess;
-  if (examAccess) {
-    const hasLists = examAccess.allowedStudents.length > 0 || examAccess.allowedStudentIds.length > 0;
-    const needControl = examAccess.requireLogin !== false || hasLists;
-    if (needControl) {
-      let allowed = true; // 仅 requireLogin=true 且白名单为空时，登录学生即通过
-      if (hasLists) {
-        const stu = db.findStudent(req.session.name);
-        const name = stu ? stu.name : req.session.name;
-        const sid = stu && stu.student_id ? String(stu.student_id) : '';
-        allowed = (examAccess.allowedStudents.length > 0 && examAccess.allowedStudents.includes(name)) ||
-          (examAccess.allowedStudentIds.length > 0 && sid !== '' && examAccess.allowedStudentIds.includes(sid));
-      }
-      if (!allowed) {
-        const blocked = labCfg.examIds || new Set();
-        if (blocked.size) {
-          const filterMap = (obj) => {
-            if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { out: obj, dropped: 0 };
-            const out = {};
-            let dropped = 0;
-            Object.keys(obj).forEach((k) => {
-              if (blocked.has(String(k))) { filteredSteps.add(String(k)); dropped += 1; return; }
-              out[k] = obj[k];
-            });
-            return { out, dropped };
-          };
-          const clone = Object.assign({}, body);
-          if (body.done && typeof body.done === 'object' && !Array.isArray(body.done)) clone.done = filterMap(body.done).out;
-          if (body.doneAt && typeof body.doneAt === 'object' && !Array.isArray(body.doneAt)) clone.doneAt = filterMap(body.doneAt).out;
-          if (body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta)) {
-            const m = Object.assign({}, body.meta);
-            ['scores', 'hintsUsed', 'assessMs', 'assessItems', 'hints', 'assessTouch'].forEach((key) => {
-              if (body.meta[key] && typeof body.meta[key] === 'object' && !Array.isArray(body.meta[key])) {
-                const r = filterMap(body.meta[key]);
-                // 只含被过滤的考试键时不要用空对象覆盖已有普通步骤 meta
-                if (r.dropped && !Object.keys(r.out).length) delete m[key];
-                else m[key] = r.out;
-              }
-            });
-            clone.meta = m;
+  const accessCfg = resolveExamAccess(labCfg).config;
+  const stu = db.findStudent(req.session.name);
+  const studentInfo = {
+    name: stu ? stu.name : req.session.name,
+    studentId: stu && stu.student_id ? String(stu.student_id) : ''
+  };
+  const examAllowed = isExamAccessAllowed(accessCfg, studentInfo);
+  if (!examAllowed) {
+    // 只拦截配置 steps 中存在的步骤（默认仅期末 A/B 两卷），不要误伤综合项目一/二
+    const blocked = new Set(
+      (accessCfg.steps || []).filter((id) => labCfg.ids && labCfg.ids.has(String(id)))
+    );
+    if (blocked.size) {
+      const filterMap = (obj) => {
+        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { out: obj, dropped: 0 };
+        const out = {};
+        let dropped = 0;
+        Object.keys(obj).forEach((k) => {
+          if (blocked.has(String(k))) { filteredSteps.add(String(k)); dropped += 1; return; }
+          out[k] = obj[k];
+        });
+        return { out, dropped };
+      };
+      const clone = Object.assign({}, body);
+      if (body.done && typeof body.done === 'object' && !Array.isArray(body.done)) clone.done = filterMap(body.done).out;
+      if (body.doneAt && typeof body.doneAt === 'object' && !Array.isArray(body.doneAt)) clone.doneAt = filterMap(body.doneAt).out;
+      if (body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta)) {
+        const m = Object.assign({}, body.meta);
+        ['scores', 'hintsUsed', 'assessMs', 'assessItems', 'hints', 'assessTouch'].forEach((key) => {
+          if (body.meta[key] && typeof body.meta[key] === 'object' && !Array.isArray(body.meta[key])) {
+            const r = filterMap(body.meta[key]);
+            // 只含被过滤的考试键时不要用空对象覆盖已有普通步骤 meta
+            if (r.dropped && !Object.keys(r.out).length) delete m[key];
+            else m[key] = r.out;
           }
-          body = clone;
-        }
+        });
+        clone.meta = m;
       }
+      body = clone;
     }
   }
 

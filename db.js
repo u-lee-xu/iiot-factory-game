@@ -241,6 +241,12 @@ async function init() {
     updated_at TEXT,
     PRIMARY KEY (student, lab)
   )`);
+  // 期末实操考试开放控制：后台动态覆盖配置（单行 id='all'）
+  db.exec(`CREATE TABLE IF NOT EXISTS lab_exam_access (
+    id TEXT PRIMARY KEY,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT DEFAULT (datetime('now','localtime'))
+  )`);
   // 学生问卷（v2）：同一学生/匿名号 + 版本只保留一行，重填覆盖并累加提交次数
   db.exec(`CREATE TABLE IF NOT EXISTS survey_v2 (
     student TEXT NOT NULL,
@@ -1150,6 +1156,27 @@ function saveLabProject(student, lab, project) {
   return { updatedAt: row ? row.updated_at : null };
 }
 
+// ===== 期末实操考试开放控制（后台动态配置） =====
+function getLabExamAccess() {
+  const row = queryOne("SELECT config_json, updated_at FROM lab_exam_access WHERE id = 'all'");
+  if (!row) return null;
+  let config = null;
+  try { config = JSON.parse(row.config_json || 'null'); } catch (e) { config = null; }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return null;
+  return { config, updatedAt: row.updated_at || '' };
+}
+
+function setLabExamAccess(config) {
+  exec(`INSERT INTO lab_exam_access (id, config_json, updated_at)
+        VALUES ('all', ?, datetime('now','localtime'))
+        ON CONFLICT(id) DO UPDATE SET
+          config_json = excluded.config_json,
+          updated_at = datetime('now','localtime')`,
+    [JSON.stringify(config || {})]);
+  save();
+  return getLabExamAccess();
+}
+
 function listLabProgress(lab) {
   lab = lab || 'all';
   return queryAll(`SELECT s.name, s.student_id, s.class_name, p.done_count, p.total, p.started_at, p.updated_at, p.done_json, p.meta_json
@@ -1312,6 +1339,8 @@ module.exports = {
   getLabProgress, saveLabProgress, listLabProgress, deleteLabProgress,
   // 教材沙盒云端工程
   getLabProject, saveLabProject,
+  // 期末实操考试开放控制
+  getLabExamAccess, setLabExamAccess,
   // 学生问卷
   getSurvey, saveSurvey, listSurveys, resetSurvey,
   // 教材站页面浏览

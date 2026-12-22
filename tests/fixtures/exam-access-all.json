@@ -2,7 +2,7 @@
   "version": 1,
   "examAccess": {
     "requireLogin": true,
-    "allowedStudents": ["白名单姓名"],
+    "allowedStudents": ["张三", "徐雯"],
     "allowedStudentIds": ["2025001", "2523161106"]
   },
   "steps": [
