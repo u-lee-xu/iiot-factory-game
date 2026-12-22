@@ -85,6 +85,8 @@ router.post('/login', async (req, res) => {
     mustChangePassword: mustChange,
     data: {
       name: loginName,
+      studentId: student.student_id || '',
+      className: student.class_name || '',
       check: JSON.parse(student.check_data || '{}'),
       stars: JSON.parse(student.stars_data || '{}')
     }
@@ -120,6 +122,8 @@ router.get('/me', async (req, res) => {
     mustChangePassword: mustChange,
     data: {
       name: session.name,
+      studentId: student.student_id || '',
+      className: student.class_name || '',
       check: JSON.parse(student.check_data || '{}'),
       stars: JSON.parse(student.stars_data || '{}')
     }
