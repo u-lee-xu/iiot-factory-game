@@ -176,15 +176,30 @@ def groups_payload(scores):
     return [{"id": gid, "score": scores[gid]} for gid in GROUPS_ORDER]
 
 
-def make_items(n=2):
-    return [
-        {"id": "ping_gw", "group": "网络连通", "label": "网关连通", "weight": 3, "ok": True},
-        {"id": "login_ssh", "group": "远程登录", "label": "SSH 登录", "weight": 5, "ok": True},
-        {"id": "docker_up", "group": "看板容器", "label": "容器启动", "weight": 12, "ok": True},
-        {"id": "page_home", "group": "看板页面", "label": "页面可访问", "weight": 10, "ok": True},
-        {"id": "fw_rule", "group": "防火墙规则", "label": "规则放行", "weight": 8, "ok": False},
-        {"id": "sshd_hard", "group": "SSH加固", "label": "SSH 加固", "weight": 2, "ok": True},
-    ][:n]
+PRACTICAL_ITEMS_18 = [
+    {"id": "ping_gw", "group": "网络连通（ping）", "label": "网关连通", "weight": 1, "ok": True},
+    {"id": "ping_dns", "group": "网络连通（ping）", "label": "DNS 解析正常", "weight": 2, "ok": True},
+    {"id": "login_ssh", "group": "远程登录（login）", "label": "SSH 登录成功", "weight": 2, "ok": True},
+    {"id": "login_cred", "group": "远程登录（login）", "label": "凭据校验正确", "weight": 3, "ok": True},
+    {"id": "docker_up", "group": "看板容器（docker）", "label": "容器已启动", "weight": 4, "ok": True},
+    {"id": "docker_compose", "group": "看板容器（docker）", "label": "编排配置正确", "weight": 4, "ok": True},
+    {"id": "docker_logs", "group": "看板容器（docker）", "label": "日志正常无报错", "weight": 4, "ok": True},
+    {"id": "page_home", "group": "看板页面（page）", "label": "看板首页可访问", "weight": 5, "ok": True},
+    {"id": "page_api", "group": "看板页面（page）", "label": "看板数据接口正常", "weight": 5, "ok": True},
+    {"id": "fw_enabled", "group": "防火墙规则（fw）", "label": "ufw 已启用", "weight": 2, "ok": False},
+    {"id": "fw_default_deny", "group": "防火墙规则（fw）", "label": "默认拒绝入站", "weight": 2, "ok": True},
+    {"id": "fw_allow_ssh", "group": "防火墙规则（fw）", "label": "放行 SSH", "weight": 2, "ok": True},
+    {"id": "fw_allow_web", "group": "防火墙规则（fw）", "label": "放行看板页面", "weight": 2, "ok": True},
+    {"id": "fw_only", "group": "防火墙规则（fw）", "label": "仅开放必要端口", "weight": 4, "ok": True},
+    {"id": "sshd_harden", "group": "SSH加固（sshd）", "label": "SSH 基础加固", "weight": 2, "ok": True},
+    {"id": "sshd_port", "group": "SSH加固（sshd）", "label": "SSH 端口配置", "weight": 2, "ok": True},
+    {"id": "sshd_root", "group": "SSH加固（sshd）", "label": "禁止 root 登录", "weight": 2, "ok": True},
+    {"id": "sshd_key", "group": "SSH加固（sshd）", "label": "密钥登录配置", "weight": 2, "ok": True},
+]
+
+
+def make_items(n=None):
+    return PRACTICAL_ITEMS_18 if n is None else PRACTICAL_ITEMS_18[:n]
 
 
 def patch_started_at(db_path, student, started_at):
@@ -333,7 +348,7 @@ def main():
         code, j = submit_attempt(tokens[NAME_XU], {
             "reason": "manual",
             "groups": groups_payload(valid_groups),
-            "items": make_items(6),
+            "items": make_items(),
             "elapsedMs": 123456,
         })
         d = j.get("data") or {}
@@ -342,9 +357,13 @@ def main():
               code == 200 and d.get("status") == "submitted" and d.get("score") == 40 and
               d.get("submitReason") == "manual" and isinstance(xu_submitted, int) and
               d.get("startedAt") == xu_start and d.get("maxScore") == 50, j)
-        check("提交返回 6 组得分与 items",
+        submitted_items = d.get("items") or []
+        by_item = {it["id"]: it for it in submitted_items}
+        check("提交接受 18 条 items（含 fw_enabled 2 + fw_only 4）且 6 组得分正确",
               {g["id"]: g["score"] for g in d.get("groups") or []} == valid_groups and
-              len(d.get("items") or []) == 6 and d["items"][4]["ok"] is False, d)
+              len(submitted_items) == 18 and by_item.get("fw_enabled", {}).get("weight") == 2 and
+              by_item.get("fw_enabled", {}).get("ok") is False and
+              by_item.get("fw_only", {}).get("weight") == 4, d)
         code, j = submit_attempt(tokens[NAME_XU], {
             "reason": "manual", "groups": groups_payload(valid_groups), "items": []})
         check("重复提交 → 409 指定文案",
@@ -388,7 +407,8 @@ def main():
         check("教师查看徐雯完整结果",
               code == 200 and d.get("status") == "submitted" and d.get("score") == 40 and
               (d.get("student") or {}).get("name") == NAME_XU and
-              len(d.get("groups") or []) == 6 and len(d.get("items") or []) == 6 and
+              len(d.get("groups") or []) == 6 and len(d.get("items") or []) == 18 and
+              {it["id"] for it in d.get("items") or []} >= {"fw_enabled", "fw_only"} and
               d.get("teacherRemark") == "" and d.get("teacherModifiedAt") is None, j)
         code, j = get_attempt(TEACHER)
         check("教师查看缺少 student → 400", code == 400, (code, j))
@@ -436,7 +456,7 @@ def main():
         code, j = submit_attempt(tokens[NAME_ZHANG], {
             "reason": "timeout",
             "groups": groups_payload({"ping": 3, "login": 5, "docker": 12, "page": 10, "fw": 10, "sshd": 5}),
-            "items": make_items(2),
+            "items": make_items(),
             "elapsedMs": 5400000,
             "score": 45,
         })
@@ -484,13 +504,14 @@ def main():
         check("教师修改张三成绩成功（6 组合计 42 + 备注 + 时间）",
               code == 200 and d.get("status") == "submitted" and d.get("score") == 42 and
               {g["id"]: g["score"] for g in d.get("groups") or []} == zhang_scores and
-              len(d.get("items") or []) == 2 and d.get("teacherRemark") == "=SUM(A1:A2)" and
+              len(d.get("items") or []) == 18 and d.get("teacherRemark") == "=SUM(A1:A2)" and
               isinstance(d.get("teacherModifiedAt"), int) and d.get("submittedAt") == zhang_submitted, j)
         code, j = get_attempt(TEACHER, NAME_ZHANG)
         d = j.get("data") or {}
         check("教师查看单生读到改分/备注/items 保留",
               code == 200 and d.get("score") == 42 and d.get("teacherRemark") == "=SUM(A1:A2)" and
-              len(d.get("items") or []) == 2, j)
+              len(d.get("items") or []) == 18 and
+              any(it.get("id") == "fw_enabled" for it in d.get("items") or []), j)
 
         expired_scores = {"ping": 3, "login": 2, "docker": 5, "page": 5, "fw": 3, "sshd": 2}  # 20
         code, j = call("PUT", "/api/lab/exam-attempt/score", {

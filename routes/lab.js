@@ -99,6 +99,38 @@ const PRACTICAL_GROUPS = [
   { id: 'sshd', label: 'SSH加固', max: 8 }
 ];
 const PRACTICAL_GROUP_IDS = new Set(PRACTICAL_GROUPS.map((g) => g.id));
+const PRACTICAL_CSV_GROUP_IDS = ['ping', 'login', 'docker', 'page', 'fw', 'sshd'];
+// 从 all.json 的 final-exam-practical taskGroups/checks 推导 6 组配分；缺失或异常时回退内置默认
+function derivePracticalGroups(step) {
+  if (!step || typeof step !== 'object' || !Array.isArray(step.taskGroups) || !step.taskGroups.length) return null;
+  const weightById = new Map();
+  (Array.isArray(step.checks) ? step.checks : []).forEach((ck) => {
+    if (!ck || ck.id == null) return;
+    const w = Number(ck.weight);
+    if (Number.isFinite(w) && w > 0) weightById.set(String(ck.id), w);
+  });
+  const out = [];
+  const seen = new Set();
+  for (const g of step.taskGroups) {
+    if (!g || g.id == null || !Array.isArray(g.checks) || !g.checks.length) return null;
+    const id = String(g.id).trim();
+    if (!id || seen.has(id)) return null;
+    seen.add(id);
+    let max = 0;
+    for (const cid of g.checks) {
+      const w = weightById.get(String(cid));
+      if (w == null) return null;
+      max += w;
+    }
+    if (!(max > 0)) return null;
+    out.push({ id, label: String(g.label || id), max: Math.round(max * 100) / 100 });
+  }
+  if (out.length !== PRACTICAL_GROUPS.length) return null;
+  if (!out.every((g) => PRACTICAL_GROUP_IDS.has(g.id))) return null;
+  const total = out.reduce((sum, g) => sum + g.max, 0);
+  if (Math.abs(total - PRACTICAL_MAX_SCORE) > 0.001) return null;
+  return out;
+}
 const DEFAULT_EXAM_STEPS = ['final-exam-lab', 'final-exam-lab-b', PRACTICAL_STEP];
 const DEFAULT_EXAM_ACCESS = {
   open: false,
@@ -377,13 +409,16 @@ function getLabConfig(lab) {
     collectExam(steps);
     if (isPlc) collectExam(cfg.tasks);
     assess.forEach((ac, id) => { if (ac && ac.category === 'exam') examIds.add(String(id)); });
+    const practicalStep = !isPlc ? steps.find((s) => s && String(s.id) === PRACTICAL_STEP) : null;
+    const practicalGroups = derivePracticalGroups(practicalStep);
     const val = {
       ids: new Set(steps.map((s) => String(s.id))),
       total: steps.length,
       assess,
       plc: isPlc,
       examAccess,
-      examIds
+      examIds,
+      practicalGroups
     };
     labCache.set(lab, { stamp, val });
     return val;
@@ -679,6 +714,11 @@ router.put('/exam-access/config', requireAuth, requireTeacher, progressLimiter, 
 });
 
 // ── 独立期末实操考试（单次 attempt / 90 分钟 / 改分与重置）──
+function getPracticalGroupDefs() {
+  const cfg = getLabConfig('all');
+  if (cfg && Array.isArray(cfg.practicalGroups) && cfg.practicalGroups.length) return cfg.practicalGroups;
+  return PRACTICAL_GROUPS;
+}
 function parseAttemptResult(row) {
   if (!row || !row.result_json) return null;
   try {
@@ -686,14 +726,15 @@ function parseAttemptResult(row) {
     return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
   } catch (e) { return null; }
 }
-function canonicalPracticalGroups(rawGroups) {
+function canonicalPracticalGroups(rawGroups, defs) {
+  const groupDefs = Array.isArray(defs) && defs.length ? defs : getPracticalGroupDefs();
   const scoreMap = new Map();
   (Array.isArray(rawGroups) ? rawGroups : []).forEach((g) => {
     if (!g || g.id == null) return;
     const v = Number(g.score);
     if (Number.isFinite(v)) scoreMap.set(String(g.id), v);
   });
-  return PRACTICAL_GROUPS.map((def) => ({
+  return groupDefs.map((def) => ({
     id: def.id,
     label: def.label,
     max: def.max,
@@ -713,6 +754,7 @@ function buildAttemptData(row, now, studentInfo) {
   const deadlineAt = row ? startedAt + EXAM_DURATION_MS : null;
   const remainingMs = status === 'in_progress' ? Math.max(0, deadlineAt - nowMs) : 0;
   const result = parseAttemptResult(row);
+  const defs = getPracticalGroupDefs();
   const data = {
     step: PRACTICAL_STEP,
     status,
@@ -724,7 +766,7 @@ function buildAttemptData(row, now, studentInfo) {
     submitReason: row && row.submit_reason ? row.submit_reason : null,
     score: row && row.score != null && Number.isFinite(Number(row.score)) ? Number(row.score) : null,
     maxScore: PRACTICAL_MAX_SCORE,
-    groups: canonicalPracticalGroups(result && result.groups),
+    groups: canonicalPracticalGroups(result && result.groups, defs),
     items: result && Array.isArray(result.items) ? result.items : [],
     teacherRemark: row && row.teacher_remark ? String(row.teacher_remark) : '',
     teacherModifiedAt: row && row.teacher_modified_at != null ? Number(row.teacher_modified_at) : null
@@ -761,23 +803,25 @@ function requirePracticalStudentAccess(req, res) {
   return student;
 }
 function validatePracticalSubmitGroups(rawGroups) {
+  const defs = getPracticalGroupDefs();
+  const defById = new Map(defs.map((g) => [g.id, g]));
   if (!Array.isArray(rawGroups)) return { error: 'groups 必须为数组' };
-  if (rawGroups.length !== PRACTICAL_GROUPS.length) return { error: 'groups 必须包含 6 个任务组' };
+  if (rawGroups.length !== defs.length) return { error: 'groups 必须包含 ' + defs.length + ' 个任务组' };
   const byId = new Map();
   for (const g of rawGroups) {
     if (!g || typeof g !== 'object' || Array.isArray(g)) return { error: 'groups 数据格式不正确' };
     const id = String(g.id || '');
-    if (!PRACTICAL_GROUP_IDS.has(id)) return { error: 'groups 包含未知任务组' };
+    if (!defById.has(id)) return { error: 'groups 包含未知任务组' };
     if (byId.has(id)) return { error: 'groups 任务组重复' };
-    const def = PRACTICAL_GROUPS.find((x) => x.id === id);
+    const def = defById.get(id);
     if (typeof g.score !== 'number' || !Number.isFinite(g.score)) return { error: 'groups.score 必须为数字' };
     if (g.score < 0 || g.score > def.max) {
       return { error: '任务组 ' + id + ' 得分需在 0–' + def.max + ' 之间' };
     }
     byId.set(id, g.score);
   }
-  if (byId.size !== PRACTICAL_GROUPS.length) return { error: 'groups 必须包含全部 6 个任务组' };
-  const groups = PRACTICAL_GROUPS.map((def) => ({
+  if (byId.size !== defs.length) return { error: 'groups 必须包含全部 ' + defs.length + ' 个任务组' };
+  const groups = defs.map((def) => ({
     id: def.id, label: def.label, max: def.max, score: byId.get(def.id)
   }));
   const autoScore = Math.round(groups.reduce((sum, g) => sum + Number(g.score || 0), 0) * 100) / 100;
@@ -805,15 +849,17 @@ function validatePracticalItems(rawItems) {
   return { items: out };
 }
 function validateTeacherScoreGroups(rawGroups) {
+  const defs = getPracticalGroupDefs();
+  const defById = new Map(defs.map((g) => [g.id, g]));
   if (!Array.isArray(rawGroups)) return { error: 'groups 必须为数组' };
-  if (rawGroups.length !== PRACTICAL_GROUPS.length) return { error: 'groups 必须包含 6 个任务组' };
+  if (rawGroups.length !== defs.length) return { error: 'groups 必须包含 ' + defs.length + ' 个任务组' };
   const byId = new Map();
   for (const g of rawGroups) {
     if (!g || typeof g !== 'object' || Array.isArray(g)) return { error: 'groups 数据格式不正确' };
     const id = String(g.id || '');
-    if (!PRACTICAL_GROUP_IDS.has(id)) return { error: 'groups 包含未知任务组' };
+    if (!defById.has(id)) return { error: 'groups 包含未知任务组' };
     if (byId.has(id)) return { error: 'groups 任务组重复' };
-    const def = PRACTICAL_GROUPS.find((x) => x.id === id);
+    const def = defById.get(id);
     const sc = Number(g.score);
     if (g.score === undefined || g.score === null || typeof g.score === 'boolean' ||
         !Number.isFinite(sc) || sc < 0 || sc > def.max) {
@@ -821,8 +867,8 @@ function validateTeacherScoreGroups(rawGroups) {
     }
     byId.set(id, sc);
   }
-  if (byId.size !== PRACTICAL_GROUPS.length) return { error: 'groups 必须包含全部 6 个任务组' };
-  const groups = PRACTICAL_GROUPS.map((def) => ({
+  if (byId.size !== defs.length) return { error: 'groups 必须包含全部 ' + defs.length + ' 个任务组' };
+  const groups = defs.map((def) => ({
     id: def.id, label: def.label, max: def.max, score: byId.get(def.id)
   }));
   const total = Math.round(groups.reduce((sum, g) => sum + Number(g.score || 0), 0) * 100) / 100;
@@ -847,7 +893,7 @@ function buildAttemptListRow(r, now) {
   const deadlineAt = hasAttempt ? startedAt + EXAM_DURATION_MS : null;
   const remainingMs = status === 'in_progress' ? Math.max(0, deadlineAt - now) : 0;
   const result = parseAttemptResult(r);
-  const groups = canonicalPracticalGroups(result && result.groups);
+  const groups = canonicalPracticalGroups(result && result.groups, getPracticalGroupDefs());
   const groupScores = {};
   groups.forEach((g) => { groupScores[g.id] = g.score; });
   return {
@@ -1079,8 +1125,10 @@ router.get('/exam-attempts.csv', requireAuth, requireTeacher, progressLimiter, (
     const submitMethod = r.status === 'submitted'
       ? (r.submitReason === 'timeout' ? '超时自动交卷' : '手动交卷')
       : '';
-    const hasResult = r.groups && r.groups.some((g) => g.score != null);
-    const groupScores = hasResult ? r.groups.map((g) => (g.score == null ? '' : g.score)) : r.groups.map(() => '');
+    const groupScores = PRACTICAL_CSV_GROUP_IDS.map((id) => {
+      const v = (r.groupScores || {})[id];
+      return v == null ? '' : v;
+    });
     const scoreText = r.score == null ? '' : r.score;
     const row = [
       r.name, r.studentId || '', r.className || '', statusText[r.status] || r.status,

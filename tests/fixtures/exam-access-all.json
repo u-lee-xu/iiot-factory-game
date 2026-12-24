@@ -35,7 +35,36 @@
       "id": "final-exam-practical",
       "category": "exam",
       "title": "期末实操考试（独立入口）",
-      "chapter": "期末考试"
+      "chapter": "期末考试",
+      "maxScore": 50,
+      "taskGroups": [
+        { "id": "ping", "label": "网络连通（ping）", "checks": ["ping_gw", "ping_dns"] },
+        { "id": "login", "label": "远程登录（login）", "checks": ["login_ssh", "login_cred"] },
+        { "id": "docker", "label": "看板容器（docker）", "checks": ["docker_up", "docker_compose", "docker_logs"] },
+        { "id": "page", "label": "看板页面（page）", "checks": ["page_home", "page_api"] },
+        { "id": "fw", "label": "防火墙规则（fw）", "checks": ["fw_enabled", "fw_default_deny", "fw_allow_ssh", "fw_allow_web", "fw_only"] },
+        { "id": "sshd", "label": "SSH加固（sshd）", "checks": ["sshd_harden", "sshd_port", "sshd_root", "sshd_key"] }
+      ],
+      "checks": [
+        { "id": "ping_gw", "label": "网关连通", "weight": 1 },
+        { "id": "ping_dns", "label": "DNS 解析正常", "weight": 2 },
+        { "id": "login_ssh", "label": "SSH 登录成功", "weight": 2 },
+        { "id": "login_cred", "label": "凭据校验正确", "weight": 3 },
+        { "id": "docker_up", "label": "容器已启动", "weight": 4 },
+        { "id": "docker_compose", "label": "编排配置正确", "weight": 4 },
+        { "id": "docker_logs", "label": "日志正常无报错", "weight": 4 },
+        { "id": "page_home", "label": "看板首页可访问", "weight": 5 },
+        { "id": "page_api", "label": "看板数据接口正常", "weight": 5 },
+        { "id": "fw_enabled", "label": "ufw 已启用", "weight": 2 },
+        { "id": "fw_default_deny", "label": "默认拒绝入站", "weight": 2 },
+        { "id": "fw_allow_ssh", "label": "放行 SSH", "weight": 2 },
+        { "id": "fw_allow_web", "label": "放行看板页面", "weight": 2 },
+        { "id": "fw_only", "label": "仅开放必要端口", "weight": 4 },
+        { "id": "sshd_harden", "label": "SSH 基础加固", "weight": 2 },
+        { "id": "sshd_port", "label": "SSH 端口配置", "weight": 2 },
+        { "id": "sshd_root", "label": "禁止 root 登录", "weight": 2 },
+        { "id": "sshd_key", "label": "密钥登录配置", "weight": 2 }
+      ]
     },
     {
       "id": "normal-step",

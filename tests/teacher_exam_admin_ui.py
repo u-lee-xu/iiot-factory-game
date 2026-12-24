@@ -139,12 +139,24 @@ GROUPS = [
     {"id": "sshd", "score": 2},
 ]
 ITEMS = [
-    {"id": "ping_gw", "group": "网络连通", "label": "网关连通", "weight": 3, "ok": True},
-    {"id": "login_ssh", "group": "远程登录", "label": "SSH 登录", "weight": 5, "ok": True},
-    {"id": "docker_up", "group": "看板容器", "label": "容器启动", "weight": 12, "ok": True},
-    {"id": "page_home", "group": "看板页面", "label": "页面可访问", "weight": 10, "ok": True},
-    {"id": "fw_rule", "group": "防火墙规则", "label": "规则放行", "weight": 8, "ok": False},
-    {"id": "sshd_hard", "group": "SSH加固", "label": "SSH 加固", "weight": 2, "ok": True},
+    {"id": "ping_gw", "group": "网络连通（ping）", "label": "网关连通", "weight": 1, "ok": True},
+    {"id": "ping_dns", "group": "网络连通（ping）", "label": "DNS 解析正常", "weight": 2, "ok": True},
+    {"id": "login_ssh", "group": "远程登录（login）", "label": "SSH 登录成功", "weight": 2, "ok": True},
+    {"id": "login_cred", "group": "远程登录（login）", "label": "凭据校验正确", "weight": 3, "ok": True},
+    {"id": "docker_up", "group": "看板容器（docker）", "label": "容器已启动", "weight": 4, "ok": True},
+    {"id": "docker_compose", "group": "看板容器（docker）", "label": "编排配置正确", "weight": 4, "ok": True},
+    {"id": "docker_logs", "group": "看板容器（docker）", "label": "日志正常无报错", "weight": 4, "ok": True},
+    {"id": "page_home", "group": "看板页面（page）", "label": "看板首页可访问", "weight": 5, "ok": True},
+    {"id": "page_api", "group": "看板页面（page）", "label": "看板数据接口正常", "weight": 5, "ok": True},
+    {"id": "fw_enabled", "group": "防火墙规则（fw）", "label": "ufw 已启用", "weight": 2, "ok": False},
+    {"id": "fw_default_deny", "group": "防火墙规则（fw）", "label": "默认拒绝入站", "weight": 2, "ok": True},
+    {"id": "fw_allow_ssh", "group": "防火墙规则（fw）", "label": "放行 SSH", "weight": 2, "ok": True},
+    {"id": "fw_allow_web", "group": "防火墙规则（fw）", "label": "放行看板页面", "weight": 2, "ok": True},
+    {"id": "fw_only", "group": "防火墙规则（fw）", "label": "仅开放必要端口", "weight": 4, "ok": True},
+    {"id": "sshd_harden", "group": "SSH加固（sshd）", "label": "SSH 基础加固", "weight": 2, "ok": True},
+    {"id": "sshd_port", "group": "SSH加固（sshd）", "label": "SSH 端口配置", "weight": 2, "ok": True},
+    {"id": "sshd_root", "group": "SSH加固（sshd）", "label": "禁止 root 登录", "weight": 2, "ok": True},
+    {"id": "sshd_key", "group": "SSH加固（sshd）", "label": "密钥登录配置", "weight": 2, "ok": True},
 ]
 
 
@@ -266,11 +278,16 @@ def main():
                 page.locator('#examAttemptTable tr:has(td:text-is("张三")) [data-exam-action="view"]').click()
             page.wait_for_selector("#examResultModal.show")
             result_text = page.inner_text("#examResultContent")
-            check("查看评分结果表弹窗内容完整",
+            item_row_count = page.evaluate(
+                "() => { const ts=document.querySelectorAll('#examResultContent table'); return ts.length>1 ? ts[1].querySelectorAll('tbody tr').length : 0; }")
+            check("查看评分结果表弹窗内容完整（动态渲染 18 子项含 fw_enabled）",
                   "期末实操考试评分结果表" in result_text and "张三" in result_text and
                   "2025001" in result_text and "40 / 50" in result_text and
-                  "网络连通" in result_text and "SSH加固" in result_text and
-                  "规则放行" in result_text and "手动交卷" in result_text, result_text[:300])
+                  "网络连通" in result_text and "防火墙规则（fw）" in result_text and
+                  "SSH加固" in result_text and "fw_enabled" in result_text and
+                  "ufw 已启用" in result_text and "fw_only" in result_text and
+                  "手动交卷" in result_text and item_row_count == 18,
+                  {"item_row_count": item_row_count, "text": result_text[:400]})
             check("结果表有打印按钮",
                   "打印结果表" in page.inner_text("#examResultModal"))
             page.click("#examResultModal .modal-close")
@@ -278,12 +295,16 @@ def main():
             # 修改成绩（实时合计 + 保存）
             page.locator('#examAttemptTable tr:has(td:text-is("张三")) [data-exam-action="edit"]').click()
             page.wait_for_selector("#examScoreModal.show")
+            score_row_count = page.locator("#examScoreInputs .score-row").count()
+            fw_label = page.locator("#examScoreInputs .score-row").filter(has=page.locator('[data-exam-score="fw"]')).inner_text()
             old_total = page.inner_text("#examScoreTotal")
             page.fill('[data-exam-score="fw"]', "10")
             new_total = page.inner_text("#examScoreTotal")
             page.fill("#examScoreRemark", "UI复核改分 42")
-            check("改分弹窗初始合计 40、改 fw=10 后实时合计 42",
-                  old_total.strip() == "40" and new_total.strip() == "42", (old_total, new_total))
+            check("改分弹窗仍 6 组（fw 0–12），初始合计 40、改 fw=10 后实时合计 42",
+                  score_row_count == 6 and "0–12" in fw_label and
+                  old_total.strip() == "40" and new_total.strip() == "42",
+                  (score_row_count, fw_label, old_total, new_total))
             with page.expect_response(
                     lambda r: r.url.endswith("/api/lab/exam-attempt/score") and
                     r.request.method == "PUT", timeout=10000) as resp_info:

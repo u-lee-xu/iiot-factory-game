@@ -1127,6 +1127,7 @@ const PRACTICAL_GROUPS = [
 let examAccessConfigCache = null;
 let examAttemptRowsCache = [];
 let examScoreEditing = null;
+let examScoreGroupDefs = PRACTICAL_GROUPS;
 
 function splitExamAccessList(v) {
   return String(v || '').split(/[\n,，;；、]+/).map(function (s) { return s.trim(); }).filter(Boolean);
@@ -1384,13 +1385,22 @@ function closeExamResultModal() {
 }
 function openExamScoreModal(r) {
   examScoreEditing = r;
+  const rawDefs = Array.isArray(r.groups) && r.groups.length ? r.groups : PRACTICAL_GROUPS;
+  examScoreGroupDefs = rawDefs.map((g) => {
+    const fb = PRACTICAL_GROUPS.find((x) => x.id === g.id) || {};
+    return {
+      id: g.id,
+      label: g.label || fb.label || g.id,
+      max: Number.isFinite(Number(g.max)) ? Number(g.max) : (fb.max || 0),
+      score: g.score
+    };
+  });
   $('examScoreStudentInfo').innerHTML = '<b>' + esc(r.name) + '</b> · 学号 ' +
     esc(r.studentId || '—') + ' · ' + esc(r.className || '未分班') + ' · 当前状态：' +
     esc(examStatusText(r.status));
   let html = '';
-  PRACTICAL_GROUPS.forEach((def) => {
-    const g = (r.groups || []).find((x) => x.id === def.id);
-    const val = g && g.score != null ? g.score : 0;
+  examScoreGroupDefs.forEach((def) => {
+    const val = def.score != null ? def.score : 0;
     html += '<div class="score-row"><label>' + esc(def.label) + '（0–' + def.max + '）</label>' +
       '<input type="number" min="0" max="' + def.max + '" step="1" data-exam-score="' + def.id +
       '" value="' + val + '" oninput="updateExamScoreTotal()"></div>';
@@ -1418,7 +1428,7 @@ async function saveExamScore() {
   if (!examScoreEditing) return;
   const groups = [];
   let err = '';
-  PRACTICAL_GROUPS.forEach((def) => {
+  examScoreGroupDefs.forEach((def) => {
     const inp = document.querySelector('[data-exam-score="' + def.id + '"]');
     const v = Number(inp ? inp.value : 0);
     if (!Number.isFinite(v) || v < 0 || v > def.max) {
