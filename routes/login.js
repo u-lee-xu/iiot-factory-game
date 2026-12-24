@@ -5,6 +5,16 @@ const db = require('../db');
 // 学生登录密码开关（可通过环境变量 PASSWORD_ENABLED=false 关闭，默认开启）
 const PASSWORD_ENABLED = process.env.PASSWORD_ENABLED !== 'false';
 
+const USER_ROLES = new Set(['user', 'super', 'admin']);
+function userRoleOf(student) {
+  const r = student && student.user_role ? String(student.user_role) : 'user';
+  return USER_ROLES.has(r) ? r : 'user';
+}
+function userRoleFlags(student) {
+  const userRole = userRoleOf(student);
+  return { userRole, isSuper: userRole === 'super' || userRole === 'admin', isAdmin: userRole === 'admin' };
+}
+
 router.post('/login', async (req, res) => {
   const { name, password } = req.body || {};
   if (!name || !name.trim()) {
@@ -31,7 +41,7 @@ router.post('/login', async (req, res) => {
     const token = await db.createSession('teacher', 'teacher');
     db.recordLoginAudit('teacher', 'teacher', ip, userAgent, true);
 
-    return res.json({ ok: true, role: 'teacher', token, mustChangePassword: mustChange });
+    return res.json({ ok: true, role: 'teacher', name: 'teacher', token, mustChangePassword: mustChange });
   }
 
   // 学生登录：支持姓名或学号（重名学生用学号区分）
@@ -77,6 +87,7 @@ router.post('/login', async (req, res) => {
   // 检查学生是否必须修改密码
   const mustChange = student.must_change_password === 1;
 
+  const flags = userRoleFlags(student);
   res.json({
     ok: true,
     role: 'student',
@@ -87,8 +98,74 @@ router.post('/login', async (req, res) => {
       name: loginName,
       studentId: student.student_id || '',
       className: student.class_name || '',
+      ...flags,
       check: JSON.parse(student.check_data || '{}'),
       stars: JSON.parse(student.stars_data || '{}')
+    }
+  });
+});
+
+// 教师后台登录：teacher 最高权限 / 管理员学生账号（userRole=admin）→ session role='admin'
+router.post('/login/admin', async (req, res) => {
+  const body = req.body || {};
+  const account = typeof body.name === 'string' ? body.name.trim() : '';
+  const password = body.password == null ? '' : String(body.password);
+  const ip = req.ip || req.connection.remoteAddress;
+  const userAgent = req.get('User-Agent') || '';
+  if (!account) return res.status(400).json({ ok: false, error: '请输入账号' });
+
+  // 内置 teacher 账号
+  if (account === 'teacher') {
+    const teacherPw = await db.getTeacherPassword();
+    const ok = await db.verifyPassword(teacherPw, password);
+    if (!ok) {
+      db.recordLoginAudit('teacher', 'teacher', ip, userAgent, false);
+      return res.status(401).json({ ok: false, error: '教师密码错误' });
+    }
+    const mustChange = await db.checkTeacherMustChangePassword();
+    db.invalidateStudentSessions('teacher');
+    const token = await db.createSession('teacher', 'teacher');
+    db.recordLoginAudit('teacher', 'teacher', ip, userAgent, true);
+    return res.json({ ok: true, role: 'teacher', name: 'teacher', token, mustChangePassword: mustChange });
+  }
+
+  // 管理员学生账号：按学号或姓名查找
+  const looksLikeStudentId = /^\d{6,20}$/.test(account);
+  let student = looksLikeStudentId ? db.findStudentByStudentId(account) : null;
+  if (!student) student = db.findStudent(account);
+  if (!student) {
+    db.recordLoginAudit(account, 'admin', ip, userAgent, false);
+    return res.status(401).json({ ok: false, error: '账号或密码错误' });
+  }
+  const passwordOk = await db.verifyPassword(student.password, password);
+  if (!passwordOk) {
+    const msg = await db.isDefaultPassword(student.password)
+      ? '密码错误，初始密码为 123456'
+      : '密码错误';
+    db.recordLoginAudit(student.name, 'admin', ip, userAgent, false);
+    return res.status(401).json({ ok: false, error: msg });
+  }
+  const flags = userRoleFlags(student);
+  if (!flags.isAdmin) {
+    db.recordLoginAudit(student.name, 'admin', ip, userAgent, false);
+    return res.status(403).json({ ok: false, error: '该账号不是管理员' });
+  }
+  await db.invalidateStudentSessions(student.name);
+  const token = await db.createSession('admin', student.name);
+  db.recordLoginAudit(student.name, 'admin', ip, userAgent, true);
+  res.json({
+    ok: true,
+    role: 'admin',
+    name: student.name,
+    token,
+    mustChangePassword: false,
+    data: {
+      name: student.name,
+      studentId: student.student_id || '',
+      className: student.class_name || '',
+      userRole: 'admin',
+      isSuper: true,
+      isAdmin: true
     }
   });
 });
@@ -113,6 +190,25 @@ router.get('/me', async (req, res) => {
   const student = db.findStudent(session.name);
   if (!student) return res.status(404).json({ ok: false, error: '账号不存在' });
 
+  const flags = userRoleFlags(student);
+  if (session.role === 'admin') {
+    return res.json({
+      ok: true,
+      role: 'admin',
+      name: session.name,
+      passwordEnabled: PASSWORD_ENABLED,
+      mustChangePassword: false,
+      data: {
+        name: session.name,
+        studentId: student.student_id || '',
+        className: student.class_name || '',
+        ...flags,
+        check: JSON.parse(student.check_data || '{}'),
+        stars: JSON.parse(student.stars_data || '{}')
+      }
+    });
+  }
+
   const mustChange = student.must_change_password === 1;
   res.json({
     ok: true,
@@ -124,6 +220,7 @@ router.get('/me', async (req, res) => {
       name: session.name,
       studentId: student.student_id || '',
       className: student.class_name || '',
+      ...flags,
       check: JSON.parse(student.check_data || '{}'),
       stars: JSON.parse(student.stars_data || '{}')
     }

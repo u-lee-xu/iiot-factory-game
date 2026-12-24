@@ -222,12 +222,26 @@ function resolveExamAccess(labCfg) {
     updatedAt: ''
   };
 }
+function normalizeUserRole(role) {
+  const r = String(role || '');
+  return ['user', 'super', 'admin'].includes(r) ? r : 'user';
+}
+function isSuperUserRole(role) {
+  return role === 'super' || role === 'admin';
+}
 // 已登录学生是否允许参加考试；student 为 null 表示未登录/无效 token
 function isExamAccessAllowed(cfg, student) {
+  if (!student) {
+    if (!cfg || !cfg.open) return false;
+    const hasLists = cfg.allowedStudents.length > 0 || cfg.allowedStudentIds.length > 0 ||
+      (Array.isArray(cfg.allowedClasses) && cfg.allowedClasses.length > 0);
+    return cfg.requireLogin === false && !hasLists;
+  }
+  // 超级用户/管理员：解锁全部考试内容（不受 open/名单/班级限制）
+  if (isSuperUserRole(student.userRole)) return true;
   if (!cfg || !cfg.open) return false;
   const hasLists = cfg.allowedStudents.length > 0 || cfg.allowedStudentIds.length > 0 ||
     (Array.isArray(cfg.allowedClasses) && cfg.allowedClasses.length > 0);
-  if (!student) return cfg.requireLogin === false && !hasLists;
   if (hasLists) {
     const name = student.name || '';
     const sid = student.studentId ? String(student.studentId) : '';
@@ -246,12 +260,13 @@ function getOptionalStudent(req) {
   if (!token) return null;
   let session = null;
   try { session = db.validateSession(token); } catch (e) { session = null; }
-  if (!session || session.role !== 'student') return null;
+  if (!session || (session.role !== 'student' && session.role !== 'admin')) return null;
   const stu = db.findStudent(session.name);
   return {
     name: stu ? stu.name : session.name,
     studentId: stu && stu.student_id ? String(stu.student_id) : '',
-    className: stu && stu.class_name ? String(stu.class_name) : ''
+    className: stu && stu.class_name ? String(stu.class_name) : '',
+    userRole: normalizeUserRole(stu && stu.user_role)
   };
 }
 function examAccessConfigResponse(config, overridden, updatedAt) {
@@ -640,6 +655,19 @@ router.get('/exam-access', (req, res) => {
   const resolved = resolveExamAccess(getLabConfig('all'));
   const cfg = resolved.config;
   const student = getOptionalStudent(req);
+  if (student && isSuperUserRole(student.userRole)) {
+    const steps = Array.from(new Set([...(cfg.steps || []), ...DEFAULT_EXAM_STEPS]));
+    res.json({
+      ok: true,
+      data: {
+        open: true,
+        requireLogin: true,
+        allowed: true,
+        steps
+      }
+    });
+    return;
+  }
   const allowed = isExamAccessAllowed(cfg, student);
   res.json({
     ok: true,
@@ -786,11 +814,12 @@ function getStudentInfo(name) {
   return {
     name: stu ? stu.name : name,
     studentId: stu && stu.student_id ? String(stu.student_id) : '',
-    className: stu && stu.class_name ? String(stu.class_name) : ''
+    className: stu && stu.class_name ? String(stu.class_name) : '',
+    userRole: normalizeUserRole(stu && stu.user_role)
   };
 }
 function requirePracticalStudentAccess(req, res) {
-  if (req.session.role !== 'student') {
+  if (req.session.role !== 'student' && req.session.role !== 'admin') {
     res.status(403).json({ ok: false, error: '仅学生可参加考试' });
     return null;
   }
@@ -926,19 +955,23 @@ router.get('/exam-attempt', requireAuth, progressLimiter, (req, res) => {
   const step = String(req.query.step || '');
   if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
   const now = Date.now();
-  if (req.session.role === 'teacher') {
-    const student = String(req.query.student || '').trim();
-    if (!student) return res.status(400).json({ ok: false, error: '缺少 student' });
-    const stu = db.findStudent(student);
+  const studentQuery = String(req.query.student || '').trim();
+  const isTeacherView = req.session.role === 'teacher' ||
+    (req.session.role === 'admin' && Object.prototype.hasOwnProperty.call(req.query, 'student') &&
+      studentQuery !== '');
+  if (isTeacherView) {
+    if (!studentQuery) return res.status(400).json({ ok: false, error: '缺少 student' });
+    const stu = db.findStudent(studentQuery);
     if (!stu) return res.status(404).json({ ok: false, error: '学生不存在' });
-    let row = db.getLabExamAttempt(student, step);
+    let row = db.getLabExamAttempt(studentQuery, step);
     row = maybeMarkExpired(row, now);
     res.json({
       ok: true,
       data: buildAttemptData(row, now, {
         name: stu.name,
         studentId: stu.student_id || '',
-        className: stu.class_name || ''
+        className: stu.class_name || '',
+        userRole: normalizeUserRole(stu.user_role)
       })
     });
     return;
@@ -956,7 +989,9 @@ router.get('/exam-attempt', requireAuth, progressLimiter, (req, res) => {
 
 router.post('/exam-attempt/start', requireAuth, progressLimiter, (req, res) => {
   res.set('Cache-Control', 'no-store');
-  if (req.session.role !== 'student') return res.status(403).json({ ok: false, error: '仅学生可参加考试' });
+  if (req.session.role !== 'student' && req.session.role !== 'admin') {
+    return res.status(403).json({ ok: false, error: '仅学生可参加考试' });
+  }
   const body = req.body || {};
   const step = String(body.step || '');
   if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
@@ -974,7 +1009,9 @@ router.post('/exam-attempt/start', requireAuth, progressLimiter, (req, res) => {
 
 router.post('/exam-attempt/submit', requireAuth, progressLimiter, (req, res) => {
   res.set('Cache-Control', 'no-store');
-  if (req.session.role !== 'student') return res.status(403).json({ ok: false, error: '仅学生可参加考试' });
+  if (req.session.role !== 'student' && req.session.role !== 'admin') {
+    return res.status(403).json({ ok: false, error: '仅学生可参加考试' });
+  }
   const body = req.body || {};
   const step = String(body.step || '');
   if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
@@ -1175,7 +1212,8 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   const studentInfo = {
     name: stu ? stu.name : req.session.name,
     studentId: stu && stu.student_id ? String(stu.student_id) : '',
-    className: stu && stu.class_name ? String(stu.class_name) : ''
+    className: stu && stu.class_name ? String(stu.class_name) : '',
+    userRole: normalizeUserRole(stu && stu.user_role)
   };
   const examAllowed = isExamAccessAllowed(accessCfg, studentInfo);
   const blocked = new Set();

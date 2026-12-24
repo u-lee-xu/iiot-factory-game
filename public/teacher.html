@@ -218,6 +218,9 @@ tbody tr:last-child td { border-bottom: none; }
   .import-file-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#374151}
   .import-file-label input[type=file]{max-width:220px;font-size:11px}
   .import-result{font-size:12px;color:#475569;margin-top:8px;line-height:1.5}
+  .role-badge{display:inline-block;font-size:11px;line-height:1.5;padding:1px 7px;border-radius:10px;border:1px solid var(--line);background:#f8fafc;color:#475569;white-space:nowrap}
+  .role-badge.role-super{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+  .role-badge.role-admin{background:#fef3c7;border-color:#fde68a;color:#92400e}
   .import-errors{margin-top:4px;padding:6px 8px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:4px;font-size:11px;line-height:1.55;max-height:120px;overflow:auto}
   @media (max-width:760px){.student-add-grid{grid-template-columns:1fr 1fr}.student-add-grid .btn{grid-column:1/-1}}
   @media print {
@@ -467,6 +470,40 @@ tbody tr:last-child td { border-bottom: none; }
   </div>
 </div>
 
+<!-- 后台编辑学生资料 -->
+<div class="modal-overlay" id="studentEditModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>编辑学生信息</h3>
+      <button class="modal-close" onclick="closeStudentEditModal()" title="关闭">×</button>
+    </div>
+    <div class="form-grid">
+      <label class="form-label">姓名（不可修改）
+        <input class="text-input" id="editStudentName" disabled>
+      </label>
+      <label class="form-label">学号（可选，6–20 位数字，留空清除）
+        <input class="text-input" id="editStudentId" maxlength="20" placeholder="例如：2025001">
+      </label>
+      <label class="form-label">班级（可选，留空清除）
+        <input class="text-input" id="editClassName" maxlength="32" placeholder="例如：工网25C1">
+      </label>
+      <label class="form-label">身份
+        <select class="select-input" id="editUserRole">
+          <option value="user">普通用户</option>
+          <option value="super">超级用户（解锁全部内容）</option>
+          <option value="admin">管理员（可登录教师后台并拥有全部内容权限）</option>
+        </select>
+      </label>
+    </div>
+    <div class="field-hint" style="margin-top:8px">姓名不可修改，如需改名请删除后重建。超级用户=解锁全部内容；管理员=可登录教师后台并拥有全部内容权限。</div>
+    <div id="studentEditError" class="import-result" style="color:#b91c1c"></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeStudentEditModal()">取消</button>
+      <button class="btn primary" id="studentEditSaveBtn" onclick="saveStudentProfile()">保存</button>
+    </div>
+  </div>
+</div>
+
 <!-- 期末实操考试：查看/打印评分结果表 -->
 <div class="modal-overlay" id="examResultModal">
   <div class="modal-box wide">
@@ -671,12 +708,12 @@ function renderTable() {
   const arrow=(k)=> sortKey===k ? (sortAsc?' ▲':' ▼') : '';
   const head=(k,label)=>'<th class="sortable" data-sort="'+k+'" title="点击排序">'+label+arrow(k)+'</th>';
   let html='<table><thead><tr>'+
-    head('name','姓名')+head('sid','学号')+'<th>密码</th><th>等级</th>'+
+    head('name','姓名')+head('sid','学号')+'<th>身份</th><th>密码</th><th>等级</th>'+
     head('xp','XP')+head('pct','完成度')+head('login','登录')+
     '<th>操作</th></tr></thead><tbody>';
   groups.forEach((g) => {
     const collapsed = studentCollapsed.has(g.name);
-    html += '<tr class="class-group" data-class="'+esc(g.name)+'" title="点击折叠/展开"><td colspan="8">' +
+    html += '<tr class="class-group" data-class="'+esc(g.name)+'" title="点击折叠/展开"><td colspan="9">' +
       '<span class="class-arrow">'+(collapsed?'▸':'▾')+'</span>' + esc(g.name)+
       '<span class="class-count">'+g.rows.length+' 人</span></td></tr>';
     if (collapsed) return;
@@ -689,9 +726,12 @@ function renderTable() {
       const pwDisplay = s.hasPassword
         ? '<span title="已设置个人密码" style="color:#15803d;cursor:help">已设密</span>'
         : '<span title="初始密码 123456" style="color:#b45309;cursor:help">初始</span>';
+      const role = ['user','super','admin'].includes(String(s.userRole||'')) ? s.userRole : 'user';
+      const roleLabel = role === 'admin' ? '管理员' : role === 'super' ? '超级用户' : '普通用户';
       html+='<tr>'+
         '<td>'+esc(s.name)+'</td>'+
         '<td>'+sidDisplay+'</td>'+
+        '<td><span class="role-badge role-'+role+'">'+roleLabel+'</span></td>'+
         '<td>'+pwDisplay+'</td>'+
         '<td class="'+rank.cls+'">'+rank.name+'</td>'+
         '<td style="color:#16a34a">'+st.xp+'</td>'+
@@ -699,6 +739,7 @@ function renderTable() {
         '<td style="color:#b45309" title="最近登录：'+(s.lastLoginDate||'—')+' · 连续 '+(s.loginStreak||0)+' 天">'+(s.loginCount||0)+' 次</td>'+
         '<td>'+
           '<button class="detail-btn" data-name="'+esc(s.name)+'" data-action="detail">详情</button> '+
+          '<button class="detail-btn" data-name="'+esc(s.name)+'" data-action="edit">编辑</button> '+
           '<button class="delete-btn" data-name="'+esc(s.name)+'" data-action="delete">删除</button>'+
         '</td></tr>';
     });
@@ -719,6 +760,7 @@ function renderTable() {
     btn.addEventListener('click', ()=>{
       const name = btn.getAttribute('data-name') || '';
       if (btn.dataset.action === 'detail') openDetail(encodeURIComponent(name));
+      else if (btn.dataset.action === 'edit') openStudentEditModal(name);
       else if (btn.dataset.action === 'delete') deleteStudent(encodeURIComponent(name));
     });
   });
@@ -728,6 +770,50 @@ function renderTable() {
 }
 
 function openDetail(nameEnc){ location.href='/student_detail.html?name='+nameEnc; }
+
+let editingStudentName = null;
+function openStudentEditModal(name){
+  const s = allStudents.find((x) => x.name === name);
+  if (!s) return;
+  editingStudentName = name;
+  $('editStudentName').value = s.name || '';
+  $('editStudentId').value = s.studentId || '';
+  $('editClassName').value = s.className || '';
+  $('editUserRole').value = ['user','super','admin'].includes(String(s.userRole||'')) ? s.userRole : 'user';
+  const err = $('studentEditError'); if (err) err.textContent = '';
+  $('studentEditModal').classList.add('show');
+}
+function closeStudentEditModal(){
+  const m = $('studentEditModal'); if (m) m.classList.remove('show');
+  editingStudentName = null;
+}
+async function saveStudentProfile(){
+  if (!editingStudentName) return;
+  const btn = $('studentEditSaveBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const body = {
+      studentId: $('editStudentId').value.trim(),
+      className: $('editClassName').value.trim(),
+      userRole: $('editUserRole').value
+    };
+    const data = await api('/teacher/student/' + encodeURIComponent(editingStudentName) + '/profile', {
+      method: 'PUT', body: JSON.stringify(body)
+    });
+    if (!data) return;
+    if (!data.ok) {
+      const err = $('studentEditError');
+      if (err) err.textContent = data.error || '保存失败';
+      showToast(data.error || '保存失败', 'error');
+      return;
+    }
+    showToast('学生信息已保存', 'success');
+    closeStudentEditModal();
+    await loadStudents();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
 
 function studentOpSummary(data) {
   const parts = [];
@@ -1809,7 +1895,7 @@ function logout(){ sessionStorage.clear(); window.location.href='/textbook/admin
 (async function init(){
   const token=getToken();
   const role=sessionStorage.getItem('role');
-  if(!token || role!=='teacher'){ window.location.href='/textbook/admin/login'; return; }
+  if(!token || (role!=='teacher' && role!=='admin')){ window.location.href='/textbook/admin/login'; return; }
   updateLabTexts();
   // 各区块独立加载：一个失败不影响其它区块
   loadLabProgress().catch(function (e) { console.error('loadLabProgress', e); });

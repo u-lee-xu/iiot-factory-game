@@ -205,6 +205,7 @@ async function init() {
     name TEXT UNIQUE NOT NULL,
     student_id TEXT,
     class_name TEXT,
+    user_role TEXT NOT NULL DEFAULT 'user',
     password TEXT DEFAULT '',
     check_data TEXT DEFAULT '{}',
     stars_data TEXT DEFAULT '{}',
@@ -352,6 +353,8 @@ async function init() {
   if (!hasCol('must_change_password')) db.exec("ALTER TABLE students ADD COLUMN must_change_password INTEGER DEFAULT 1");
   if (!hasCol('student_id')) db.exec("ALTER TABLE students ADD COLUMN student_id TEXT");
   if (!hasCol('class_name')) db.exec("ALTER TABLE students ADD COLUMN class_name TEXT");
+  if (!hasCol('user_role')) db.exec("ALTER TABLE students ADD COLUMN user_role TEXT NOT NULL DEFAULT 'user'");
+  db.exec("UPDATE students SET user_role = 'user' WHERE user_role IS NULL OR user_role NOT IN ('user','super','admin')");
   // 空串学号归一为 NULL；重复非空学号先给出明确错误，不让 UNIQUE 直接抛
   db.exec("UPDATE students SET student_id = NULL WHERE student_id IS NOT NULL AND TRIM(student_id) = ''");
   const dupIdRes = db.exec("SELECT student_id FROM students WHERE student_id IS NOT NULL GROUP BY student_id HAVING COUNT(*) > 1");
@@ -392,12 +395,13 @@ async function createStudent(name, opts) {
   const o = opts || {};
   const studentId = o.studentId ? String(o.studentId).trim() : null;
   const className = o.className ? String(o.className).trim() : null;
+  const userRole = ['user', 'super', 'admin'].includes(String(o.userRole || '')) ? String(o.userRole) : 'user';
   // 新账号默认密码 123456，默认不强制改密（教师分组功能的约定）
   const mustChange = o.mustChangePassword ? 1 : 0;
   try {
     const hashed = await hashPassword(DEFAULT_PASSWORD);
-    exec('INSERT INTO students (name, password, student_id, class_name, must_change_password) VALUES (?, ?, ?, ?, ?)',
-      [name, hashed, studentId, className, mustChange]);
+    exec('INSERT INTO students (name, password, student_id, class_name, must_change_password, user_role) VALUES (?, ?, ?, ?, ?, ?)',
+      [name, hashed, studentId, className, mustChange, userRole]);
     save();
     return findStudent(name);
   } catch (e) {
@@ -451,10 +455,58 @@ function updateStudentRoster(name, patch) {
   return { ok: true, changed: true, student: findStudent(name) };
 }
 
+// 后台编辑学生资料：可修改学号/班级/userRole（可置空学号/班级），姓名不可改
+function updateStudentProfile(name, patch) {
+  const s = findStudent(name);
+  if (!s) return { ok: false, error: '学生不存在' };
+  const p = patch || {};
+  const hasSid = Object.prototype.hasOwnProperty.call(p, 'studentId');
+  const hasCls = Object.prototype.hasOwnProperty.call(p, 'className');
+  const hasRole = Object.prototype.hasOwnProperty.call(p, 'userRole');
+  const fields = [];
+  const params = [];
+  if (hasSid) {
+    const studentId = p.studentId == null ? '' : String(p.studentId).trim();
+    if (studentId && !/^\d{6,20}$/.test(studentId)) {
+      return { ok: false, error: '学号需为 6–20 位数字' };
+    }
+    if (studentId) {
+      const other = findStudentByStudentId(studentId);
+      if (other && other.name !== name) {
+        return { ok: false, conflicts: ['学号已被其他学生占用'], error: '学号已被其他学生占用' };
+      }
+    }
+    fields.push('student_id = ?');
+    params.push(studentId || null);
+  }
+  if (hasCls) {
+    const className = p.className == null ? '' : String(p.className).trim();
+    if (className.length > 32) return { ok: false, error: '班级过长（最多 32 字）' };
+    if (/^[=+\-@\t\r]/.test(className)) {
+      return { ok: false, error: '班级不能以 = + - @ 等公式字符开头' };
+    }
+    fields.push('class_name = ?');
+    params.push(className || null);
+  }
+  if (hasRole) {
+    const role = String(p.userRole || '').trim();
+    if (!['user', 'super', 'admin'].includes(role)) {
+      return { ok: false, error: 'userRole 仅支持 user、super、admin' };
+    }
+    fields.push('user_role = ?');
+    params.push(role);
+  }
+  if (!fields.length) return { ok: true, changed: false, student: s };
+  params.push(name);
+  exec(`UPDATE students SET ${fields.join(', ')} WHERE name = ?`, params);
+  save();
+  return { ok: true, changed: true, student: findStudent(name) };
+}
+
 function deleteStudent(name) {
   if (!findStudent(name)) return false;
   exec('DELETE FROM students WHERE name = ?', [name]);
-  exec("DELETE FROM sessions WHERE role = 'student' AND name = ?", [name]);
+  exec("DELETE FROM sessions WHERE role IN ('student','admin') AND name = ?", [name]);
   exec('DELETE FROM lab_progress WHERE student = ?', [name]);
   exec('DELETE FROM lab_progress_log WHERE student = ?', [name]);
   exec('DELETE FROM lab_project WHERE student = ?', [name]);
@@ -463,7 +515,7 @@ function deleteStudent(name) {
 }
 
 function listStudents() {
-  return queryAll('SELECT id, name, student_id, class_name, password, check_data, stars_data, achievements, level_finish_times, created_at, login_count, last_login_date, login_streak, password_changed_at, must_change_password FROM students ORDER BY name');
+  return queryAll('SELECT id, name, student_id, class_name, user_role, password, check_data, stars_data, achievements, level_finish_times, created_at, login_count, last_login_date, login_streak, password_changed_at, must_change_password FROM students ORDER BY name');
 }
 
 function updateStudentData(name, checkData, starsData) {
@@ -592,7 +644,7 @@ async function createSession(role, name) {
 
 // 单点登录：同一账号（学生）重新登录时，作废其所有旧会话（旧 token 立即失效）
 function invalidateStudentSessions(name) {
-  exec("DELETE FROM sessions WHERE role='student' AND name=?", [name]);
+  exec("DELETE FROM sessions WHERE role IN ('student','admin') AND name=?", [name]);
   save();
 }
 
@@ -1422,7 +1474,7 @@ function getPageViewDaily(days) {
 module.exports = {
   init, save, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
-  findStudentByStudentId, updateStudentRoster,
+  findStudentByStudentId, updateStudentRoster, updateStudentProfile,
   updateStudentData, updateStudentStars, updateStudentMeta, updateStudentPassword, resetStudent,
   getTeacherPassword, checkTeacherMustChangePassword, setTeacherPassword,
   createSession, validateSession, cleanupExpiredSessions, invalidateStudentSessions, updateSessionActivity,

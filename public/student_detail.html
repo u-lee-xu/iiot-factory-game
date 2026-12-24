@@ -29,6 +29,9 @@
   .badge.rank{border-color:#bfdbfe;background:#eff6ff;color:#1d4ed8}
   .badge.pw-init{border-color:#fde68a;background:#fffbeb;color:#b45309}
   .badge.pw-set{border-color:#bbf7d0;background:#f0fdf4;color:#15803d}
+  .badge.role-user{background:#f8fafc;border-color:var(--line);color:#475569}
+  .badge.role-super{background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8}
+  .badge.role-admin{background:#fef3c7;border-color:#fde68a;color:#92400e}
   .stat-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
   .stat{background:#fafbfd;border:1px solid var(--line-soft);border-radius:5px;padding:10px 8px;text-align:center}
   .stat .v{font-size:20px;font-weight:600;color:#1e3a5f;line-height:1.2}
@@ -112,6 +115,12 @@
   .modal-box .sub{color:var(--muted);font-size:12px;line-height:1.55;margin-bottom:12px}
   .modal-box input{width:100%;padding:7px 9px;background:#fff;border:1px solid var(--line);color:var(--text);font-family:inherit;font-size:13px;border-radius:4px;outline:none;margin-bottom:12px}
   .modal-box input:focus{border-color:var(--primary)}
+  .modal-box select{width:100%;padding:7px 9px;background:#fff;border:1px solid var(--line);color:var(--text);font-family:inherit;font-size:13px;border-radius:4px;outline:none;margin-bottom:12px}
+  .modal-box select:focus{border-color:var(--primary)}
+  .form-label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#374151}
+  .form-label input,.form-label select{margin-bottom:0}
+  .form-label input:disabled{background:#f1f5f9;color:#64748b}
+  .profile-grid{display:flex;flex-direction:column;gap:10px;margin-bottom:8px}
   .modal-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
   .modal-tools{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
   .modal-tools .count{font-size:11px;color:var(--muted)}
@@ -150,6 +159,7 @@
       </div>
       <div class="chips">
         <span class="badge rank" id="sRank">—</span>
+        <span class="badge role-user" id="sRole">普通用户</span>
         <span class="badge pw-init" id="sPwInit" style="display:none">初始密码 123456</span>
         <span class="badge pw-set" id="sPwSet" style="display:none">已设置密码</span>
       </div>
@@ -193,6 +203,7 @@
     <div class="actions">
       <button class="btn amber" id="btnAward">发放成就</button>
       <button class="btn primary" id="btnSave">保存师评</button>
+      <button class="btn secondary" id="btnEditProfile">编辑身份信息</button>
       <button class="btn" id="btnPw">设置密码</button>
       <button class="btn" id="btnPwReset">重置为 123456</button>
       <button class="btn danger" id="btnReset">重置进度</button>
@@ -227,6 +238,36 @@
     <div class="modal-actions">
       <button class="btn" id="modalCancel">取消</button>
       <button class="btn primary" id="modalOk">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="profileMask" onclick="if(event.target===this)closeProfileModal()">
+  <div class="modal-box">
+    <h3>编辑身份信息</h3>
+    <div class="sub">姓名不可修改；学号/班级可留空清除。超级用户=解锁全部内容；管理员=可登录教师后台并拥有全部内容权限。</div>
+    <div class="profile-grid">
+      <label class="form-label">姓名（不可修改）
+        <input id="profileName" type="text" disabled>
+      </label>
+      <label class="form-label">学号（可选，6–20 位数字）
+        <input id="profileStudentId" type="text" maxlength="20" placeholder="例如：2025001">
+      </label>
+      <label class="form-label">班级（可选）
+        <input id="profileClassName" type="text" maxlength="32" placeholder="例如：工网25C1">
+      </label>
+      <label class="form-label">身份
+        <select id="profileUserRole">
+          <option value="user">普通用户</option>
+          <option value="super">超级用户（解锁全部内容）</option>
+          <option value="admin">管理员（可登录教师后台并拥有全部内容权限）</option>
+        </select>
+      </label>
+    </div>
+    <div id="profileError" class="sub" style="color:#b91c1c;margin-bottom:0"></div>
+    <div class="modal-actions">
+      <button class="btn" id="profileCancel">取消</button>
+      <button class="btn primary" id="profileSave">保存</button>
     </div>
   </div>
 </div>
@@ -310,6 +351,11 @@ function render(){
   $('hLoginStatus').textContent = '最近登录：' + (student.lastLoginDate||'—') + ' · 连续 ' + (student.loginStreak||0) + ' 天';
   $('hPwStatus').textContent = student.isDefaultPassword ? '密码状态：初始密码' : '密码状态：已设置';
   $('sRank').textContent = rankForXP(xp).name;
+  const role = ['user','super','admin'].includes(String(student.userRole||'')) ? student.userRole : 'user';
+  const roleLabel = role === 'admin' ? '管理员' : role === 'super' ? '超级用户' : '普通用户';
+  const roleEl = $('sRole');
+  roleEl.textContent = roleLabel;
+  roleEl.className = 'badge role-' + role;
   $('sPwInit').style.display = student.isDefaultPassword ? '' : 'none';
   $('sPwSet').style.display = student.isDefaultPassword ? 'none' : '';
   $('stXp').textContent = xp;
@@ -461,6 +507,54 @@ async function resetProgress(){
   loadStudent();
 }
 
+// ===== 编辑身份信息 =====
+function openProfileModal(){
+  if(!student) return;
+  $('profileName').value = student.name || NAME;
+  $('profileStudentId').value = student.studentId || '';
+  $('profileClassName').value = student.className || '';
+  $('profileUserRole').value = ['user','super','admin'].includes(String(student.userRole||'')) ? student.userRole : 'user';
+  $('profileError').textContent = '';
+  $('profileMask').classList.add('show');
+}
+function closeProfileModal(){
+  const m = $('profileMask'); if (m) m.classList.remove('show');
+}
+async function saveProfile(){
+  const body = {
+    studentId: $('profileStudentId').value.trim(),
+    className: $('profileClassName').value.trim(),
+    userRole: $('profileUserRole').value
+  };
+  const errEl = $('profileError'); if (errEl) errEl.textContent = '';
+  const btn = $('profileSave'); if (btn) btn.disabled = true;
+  try {
+    const token = getToken();
+    const res = await fetch(API + '/api/teacher/student/' + encodeURIComponent(NAME) + '/profile', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify(body)
+    });
+    if (res.status === 401) { sessionStorage.clear(); location.href = 'index.html'; return; }
+    const data = await res.json();
+    if (!data || !data.ok) {
+      const msg = (data && data.error) || '保存失败';
+      if (errEl) errEl.textContent = msg;
+      showToast(msg, 'error');
+      return;
+    }
+    showToast('身份信息已保存', 'success');
+    closeProfileModal();
+    loadStudent();
+  } catch (e) {
+    const msg = e.message || '保存失败';
+    if (errEl) errEl.textContent = msg;
+    showToast(msg, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 // ===== 发放成就 =====
 let awSel = {};
 function renderAwardGrid(){
@@ -529,6 +623,9 @@ $('awNone').onclick=()=>{ awSel={}; renderAwardGrid(); };
 $('awCancel').onclick=closeAward;
 $('awOk').onclick=submitAward;
 $('btnSave').onclick=saveGrades;
+$('btnEditProfile').onclick=openProfileModal;
+$('profileCancel').onclick=closeProfileModal;
+$('profileSave').onclick=saveProfile;
 $('btnPw').onclick=setPassword;
 $('btnPwReset').onclick=resetPwDefault;
 $('btnReset').onclick=resetProgress;
@@ -536,7 +633,7 @@ $('btnReset').onclick=resetProgress;
 (function init(){
   const token=getToken();
   const role=sessionStorage.getItem('role');
-  if(!token || role!=='teacher'){ location.href='index.html'; return; }
+  if(!token || (role!=='teacher' && role!=='admin')){ location.href='index.html'; return; }
   if(!NAME){ location.href='/textbook/admin'; return; }
   loadStudent();
 })();

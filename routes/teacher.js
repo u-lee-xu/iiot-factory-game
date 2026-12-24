@@ -72,7 +72,9 @@ router.get('/students', async (req, res) => {
     }
     const completion = total ? Math.round(done / total * 100) : 0;
     students.push({
-      name: s.name, studentId: s.student_id || '', className: s.class_name || '', xp, completion, check, stars: JSON.parse(s.stars_data || '{}'),
+      name: s.name, studentId: s.student_id || '', className: s.class_name || '',
+      userRole: ['user', 'super', 'admin'].includes(String(s.user_role || '')) ? s.user_role : 'user',
+      xp, completion, check, stars: JSON.parse(s.stars_data || '{}'),
       // 只有“从未改过密码”的账号才需要 bcrypt 比对；已改过的一律视为自定义密码，
       // 否则 48 个学生串行比 bcrypt 会把首屏拖到 20 秒
       hasPassword: !!(s.password_changed_at || s.must_change_password !== 1)
@@ -234,10 +236,14 @@ router.get('/student/:name', async (req, res) => {
     db.getWallet(s.name)
   ]);
 
+  const userRole = ['user', 'super', 'admin'].includes(String(s.user_role || '')) ? s.user_role : 'user';
   res.json({ ok: true, data: {
     name: s.name,
     studentId: s.student_id || '',
     className: s.class_name || '',
+    userRole,
+    isSuper: userRole === 'super' || userRole === 'admin',
+    isAdmin: userRole === 'admin',
     hasPassword: !(await db.isDefaultPassword(s.password)),
     isDefaultPassword: await db.isDefaultPassword(s.password),
     check: JSON.parse(s.check_data || '{}'),
@@ -256,6 +262,42 @@ router.get('/student/:name', async (req, res) => {
     mustChangePassword: s.must_change_password === 1,
     content: contentRes.ok ? contentRes.data : null
   }});
+});
+
+// 后台编辑学生资料：学号/班级/身份可改，姓名不可改
+router.put('/student/:name/profile', (req, res) => {
+  const name = req.params.name;
+  const s = db.findStudent(name);
+  if (!s) return res.status(404).json({ ok: false, error: '学生不存在' });
+  const body = req.body || {};
+  if (body.name !== undefined && String(body.name).trim() !== name) {
+    return res.status(400).json({ ok: false, error: '姓名不可修改' });
+  }
+  const patch = {};
+  ['studentId', 'className', 'userRole'].forEach((k) => {
+    if (Object.prototype.hasOwnProperty.call(body, k)) patch[k] = body[k];
+  });
+  if (!Object.keys(patch).length) {
+    return res.status(400).json({ ok: false, error: '请提供 studentId、className 或 userRole' });
+  }
+  const r = db.updateStudentProfile(name, patch);
+  if (!r.ok) {
+    const status = r.conflicts && r.conflicts.length ? 409 : 400;
+    return res.status(status).json({ ok: false, error: r.error || (r.conflicts || []).join('；') || '保存失败' });
+  }
+  const updated = r.student || db.findStudent(name);
+  const userRole = ['user', 'super', 'admin'].includes(String(updated.user_role || '')) ? updated.user_role : 'user';
+  res.json({
+    ok: true,
+    data: {
+      name: updated.name,
+      studentId: updated.student_id || '',
+      className: updated.class_name || '',
+      userRole,
+      isSuper: userRole === 'super' || userRole === 'admin',
+      isAdmin: userRole === 'admin'
+    }
+  });
 });
 
 router.delete('/student/:name', (req, res) => {
