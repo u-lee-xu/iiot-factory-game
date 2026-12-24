@@ -113,18 +113,121 @@ tbody tr:last-child td { border-bottom: none; }
   .btn.primary:hover{background:#3a5ccc}
   .batch-add input,.modal-box textarea{color:#213547}
   .batch-add input::placeholder{color:#9ca3af}
+
+  /* 正规化管理后台风格：中性灰蓝、紧凑字号、细线分隔 */
+  :root{--bg:#f3f5f8;--card:#fff;--line:#d8dee7;--line-soft:#e7ebf1;--text:#1f2937;--muted:#64748b;--primary:#1f5f99;--primary-dark:#174a77;--success:#15803d;--danger:#b91c1c;--warn:#b45309}
+  body{font-size:13px;line-height:1.5;background:var(--bg);color:var(--text)}
+  .header{position:sticky;top:0;z-index:10;background:#fff;border-bottom:1px solid var(--line);padding:10px 20px;backdrop-filter:none}
+  .header .logo{font-size:15px;font-weight:600;color:var(--text);gap:8px}
+  .header .logo span{color:var(--text)}
+  main{max-width:1320px;padding:18px 20px 36px}
+  .controls{margin-bottom:12px}
+  .controls h2{font-size:15px;font-weight:600;color:#1e3a5f;margin-bottom:8px;gap:8px}
+  .section-desc{font-size:12px;color:var(--muted);line-height:1.5}
+  .hint-text{font-size:11px;color:var(--muted)}
+  .panel-title{font-size:13px;font-weight:600;color:#1e3a5f;margin-bottom:6px}
+  .btn{padding:6px 11px;font-size:12px;border:1px solid #cbd5e1;border-radius:4px;background:#fff;color:var(--text);font-weight:500;transition:background .15s,border-color .15s}
+  .btn:hover{background:#f1f5f9;border-color:#94a3b8}
+  .btn.primary{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600}
+  .btn.primary:hover{background:var(--primary-dark);border-color:var(--primary-dark)}
+  .btn.secondary{background:#fff;border-color:var(--primary);color:var(--primary);font-weight:600}
+  .btn.secondary:hover{background:#eef5fc}
+  .btn.danger{background:#fff;border-color:#dc2626;color:var(--danger);font-weight:600}
+  .btn.danger:hover{background:#fef2f2}
+  .btn:disabled{opacity:.45}
+  .batch-add{gap:8px}
+  .batch-add input{min-width:220px;padding:7px 10px;font-size:13px;border:1px solid var(--line);border-radius:4px;color:var(--text);background:#fff}
+  .batch-add input:focus{border-color:var(--primary);outline:none}
+  .table-wrap{border:1px solid var(--line);border-radius:6px;background:#fff;box-shadow:none}
+  table{font-size:12px}
+  thead th{background:#eef2f6;color:#475569;font-size:12px;font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+  tbody td{padding:7px 10px;border-bottom:1px solid var(--line-soft);font-size:12px}
+  tbody tr:hover{background:#f8fafc}
+  tr.class-group td{background:#f1f5fa;color:#1e3a5f;font-size:12px;padding:6px 10px;border-top:1px solid var(--line)}
+  tr.class-group:hover td{background:#e9f0f8}
+  tr.class-group .class-count{font-size:11px}
+  .detail-btn,.delete-btn{font-size:12px;padding:3px 8px;border-radius:4px}
+  .detail-btn{border:1px solid var(--line);color:var(--primary)}
+  .detail-btn:hover{background:var(--primary);border-color:var(--primary);color:#fff}
+  .delete-btn{font-size:12px}
+  .empty,.loading{font-size:12px;padding:24px;color:var(--muted)}
+  .toast{font-size:13px;padding:8px 14px;border-radius:4px;bottom:18px}
+  .dashboard-grid{gap:12px;margin-bottom:18px}
+  .dash-card{padding:14px 16px;border:1px solid var(--line);border-radius:6px;box-shadow:none}
+  .dash-card .label{font-size:12px;margin-bottom:4px}
+  .dash-card .value{font-size:26px}
+  .dash-card .sub{font-size:11px}
+  .chart-row{gap:12px;margin-bottom:18px}
+  .chart-box{padding:14px;border:1px solid var(--line);border-radius:6px}
+  .chart-box h3{font-size:13px;font-weight:600;color:#1e3a5f;margin-bottom:8px}
+  .chart-bar .label{font-size:11px}
+  .chart-bar .value{font-size:11px}
+  .login-stats-table{font-size:12px}
+  .login-stats-table th,.login-stats-table td{padding:6px 8px}
+  .modal-overlay{z-index:1200}
+  .modal-box{max-width:620px;padding:18px;border:1px solid var(--line);border-radius:6px;box-shadow:0 12px 32px rgba(15,23,42,.2)}
+  .modal-box.wide{max-width:900px}
+  .modal-box h3{font-size:15px;font-weight:600;color:#1e3a5f;margin-bottom:10px}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+  .modal-head h3{margin:0}
+  .modal-close{background:none;border:none;color:var(--muted);font-size:18px;line-height:1;cursor:pointer;padding:2px 6px}
+  .modal-close:hover{color:var(--danger)}
+  .modal-box textarea{min-height:120px;padding:8px 10px;border:1px solid var(--line);border-radius:4px;font-size:13px;color:var(--text)}
+  .modal-box textarea:focus{border-color:var(--primary)}
+  .modal-actions{gap:8px;margin-top:12px}
+  .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+  .form-label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#374151}
+  .field-hint{font-size:11px;color:var(--muted);line-height:1.45}
+  .text-input,.select-input,.textarea-input{padding:6px 8px;border:1px solid var(--line);border-radius:4px;background:#fff;color:var(--text);font-family:inherit;font-size:12px;outline:none}
+  .text-input:focus,.select-input:focus,.textarea-input:focus{border-color:var(--primary)}
+  .textarea-input{width:100%;resize:vertical;line-height:1.45}
+  .inline-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#374151;font-weight:400}
+  .checkbox-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#374151;cursor:pointer}
+  .exam-panel{padding:14px 16px;margin-bottom:12px}
+  .exam-open-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+  .exam-access-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+  .exam-attempt-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 8px}
+  .status-badge{display:inline-block;padding:1px 7px;border-radius:10px;font-size:11px;line-height:1.5;border:1px solid transparent}
+  .status-badge.not_started{background:#f1f5f9;color:#64748b;border-color:#dbe3ec}
+  .status-badge.in_progress{background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe}
+  .status-badge.submitted{background:#f0fdf4;color:#15803d;border-color:#bbf7d0}
+  .status-badge.expired{background:#fef2f2;color:#b91c1c;border-color:#fecaca}
+  .group-summary{font-size:11px;color:#475569;line-height:1.45}
+  .nowrap{white-space:nowrap}
+  .action-group{display:flex;gap:5px;flex-wrap:wrap}
+  .score-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:10px 0}
+  .score-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border:1px solid var(--line-soft);border-radius:4px;background:#fafbfd}
+  .score-row label{font-size:12px;color:#374151}
+  .score-row input{width:72px;padding:4px 6px;border:1px solid var(--line);border-radius:4px;font-size:12px;text-align:right}
+  .score-total{font-size:13px;color:#1e3a5f;margin:8px 0}
+  .result-sheet{border:1px solid var(--line);border-radius:4px;padding:16px 18px;background:#fff;font-size:12px;line-height:1.55}
+  .result-sheet h2{font-size:17px;text-align:center;margin-bottom:4px;color:#111827}
+  .result-sheet .result-sub{text-align:center;color:var(--muted);font-size:11px;margin-bottom:12px}
+  .result-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:4px 14px;margin-bottom:10px;font-size:12px}
+  .result-total{font-size:14px;font-weight:600;color:#1e3a5f;margin:8px 0}
+  .result-sheet table{margin:8px 0 12px}
+  .result-sheet th,.result-sheet td{padding:5px 8px}
+  .result-section-title{font-size:12px;font-weight:600;color:#1e3a5f;margin:10px 0 4px}
+  .import-pre{background:#f8fafc;border:1px solid var(--line);padding:8px 10px;font-size:12px;color:#374151;overflow:auto;border-radius:4px}
+  @media print {
+    body * { visibility: hidden !important; }
+    #examResultModal, #examResultModal .modal-box, #examResultModal .modal-box * { visibility: visible !important; }
+    #examResultModal { position: absolute !important; inset: 0 !important; background: #fff !important; display: block !important; z-index: 2000 !important; }
+    #examResultModal .modal-box { position: static !important; max-width: none !important; width: 100% !important; max-height: none !important; overflow: visible !important; border: none !important; box-shadow: none !important; padding: 0 !important; }
+    #examResultModal .no-print { display: none !important; }
+  }
 </style>
 </head>
 <body>
 <header class="header">
-  <div class="logo">⚙ <span>《工业互联网基础》· 教师后台</span></div>
-  <a href="/textbook/" style="color:#6b7280;font-size:14px;text-decoration:none;margin-left:auto;margin-right:16px">← 返回数字教材</a>
+  <div class="logo"><span>《工业互联网基础》· 教师后台</span></div>
+  <a href="/textbook/" style="color:#64748b;font-size:12px;text-decoration:none;margin-left:auto;margin-right:14px">返回数字教材</a>
   <button class="logout-btn" onclick="logout()">退出</button>
 </header>
 <main>
   <!-- 班级仪表盘 -->
   <section class="controls" id="dashboardSection" style="display:none">
-    <h2>📊 班级仪表盘</h2>
+    <h2>班级仪表盘</h2>
     <div class="dashboard-grid" id="dashSummary"></div>
     
     <div class="chart-row">
@@ -151,149 +254,160 @@ tbody tr:last-child td { border-bottom: none; }
   <section class="controls">
     <h2>
       学生管理
-      <button class="btn secondary" onclick="toggleDashboard()">📊 仪表盘</button>
-      <button class="btn" onclick="exportProgress()">📥 导出进度 CSV</button>
-      <button class="btn" onclick="exportAudit()">📥 导出登录审计</button>
-      <button class="btn" onclick="openImportModal()">📤 CSV 批量导入</button>
+      <button class="btn secondary" onclick="toggleDashboard()">仪表盘</button>
+      <button class="btn" onclick="exportProgress()">导出进度 CSV</button>
+      <button class="btn" onclick="exportAudit()">导出登录审计</button>
+      <button class="btn" onclick="openImportModal()">CSV 批量导入</button>
     </h2>
     <div class="batch-add">
       <input id="namesInput" type="text" placeholder="输入姓名，用逗号/换行/空格分隔（初始密码 123456）" onkeydown="if(event.key==='Enter')addStudents()">
       <button class="btn primary" onclick="addStudents()">批量添加</button>
     </div>
-    <div id="batchResult" style="font-size: 19px;color:#6b7280;margin-top:6px;min-height:18px"></div>
+    <div id="batchResult" class="hint-text" style="margin-top:6px;min-height:16px"></div>
   </section>
   <section class="table-wrap" id="tableContainer">
     <div class="loading" id="loadingIndicator">加载中...</div>
   </section>
 
   <!-- 教材沙盒成绩 -->
-  <section class="controls" style="margin-top:28px">
+  <section class="controls" style="margin-top:22px">
     <h2>
-      <span id="labSectionTitle">📚 沙盒成绩</span>
-      <label style="font-size:15px;font-weight:normal;color:#374151">沙盒：
-        <select id="labSelect" onchange="setLabSel(this.value)" style="font-size:15px;padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#213547">
+      <span id="labSectionTitle">沙盒成绩</span>
+      <label class="inline-label">沙盒：
+        <select id="labSelect" class="select-input" onchange="setLabSel(this.value)">
           <option value="all">工网沙盒 all</option>
           <option value="plc">软 PLC plc</option>
         </select>
       </label>
-      <label style="font-size:15px;font-weight:normal;color:#374151">班级：
-        <select id="labClassFilter" onchange="setLabClassFilter(this.value)" style="font-size:15px;padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#213547">
+      <label class="inline-label">班级：
+        <select id="labClassFilter" class="select-input" onchange="setLabClassFilter(this.value)">
           <option value="all">全部班级</option>
         </select>
       </label>
-      <label style="font-size:15px;font-weight:normal;color:#374151">期末卷别：
-        <select id="examStepSelect" style="font-size:15px;padding:5px 8px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#213547">
+      <label class="inline-label">期末卷别：
+        <select id="examStepSelect" class="select-input">
           <option value="final-exam-lab">期末 A 卷 · 边缘网关配置发布</option>
           <option value="final-exam-lab-b">期末 B 卷 · 产线巡检数据上报与归档</option>
         </select>
       </label>
-      <button class="btn" onclick="exportLabCsv()">📥 导出沙盒成绩 CSV</button>
-      <button class="btn" onclick="exportExamCsv()">📥 导出期末实操成绩 CSV</button>
-      <button class="btn" onclick="exportExamDetailCsv()">📥 导出期末实操分项 CSV</button>
-      <button class="btn secondary" onclick="loadLabProgress()">🔄 刷新</button>
+      <button class="btn" onclick="exportLabCsv()">导出沙盒成绩 CSV</button>
+      <button class="btn" onclick="exportExamCsv()">导出期末实操成绩 CSV</button>
+      <button class="btn" onclick="exportExamDetailCsv()">导出期末实操分项 CSV</button>
+      <button class="btn secondary" onclick="loadLabProgress()">刷新</button>
     </h2>
-    <div id="labSectionDesc" style="font-size:16px;color:#6b7280">教材网页沙盒 /textbook/labs/all 的完成情况，学生登录沙盒后自动同步。</div>
+    <div id="labSectionDesc" class="section-desc">教材网页沙盒 /textbook/labs/all 的完成情况，学生登录沙盒后自动同步。</div>
   </section>
   <section class="table-wrap" id="labTable">
     <div class="loading">加载中...</div>
   </section>
 
-  <!-- 期末实操考试开放控制 -->
-  <section class="controls" id="examAccessSection" style="margin-top:28px">
+  <!-- 期末实操考试 -->
+  <section class="controls" id="examAccessSection" style="margin-top:22px">
     <h2>
-      🔐 期末实操考试开放控制
-      <button class="btn secondary" onclick="loadExamAccessConfig()">🔄 刷新</button>
+      <span>期末实操考试</span>
+      <button class="btn secondary" onclick="refreshExamAdmin()">刷新</button>
     </h2>
-    <div class="table-wrap" style="padding:16px">
-      <div id="examAccessStatus" style="font-size:16px;color:#374151">加载中...</div>
-      <div style="display:flex;gap:20px;flex-wrap:wrap;margin-top:14px;font-size:16px">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-          <input type="checkbox" id="examAccessOpen" style="width:18px;height:18px">
-          开放期末考试
+    <div class="table-wrap exam-panel">
+      <div class="panel-title">考试开放控制</div>
+      <div id="examAccessStatus" class="section-desc">加载中...</div>
+      <div class="exam-open-actions">
+        <button class="btn primary" id="examOpenBtn" onclick="setExamOpen(true)">一键开放考试</button>
+        <button class="btn danger" id="examCloseBtn" onclick="setExamOpen(false)">关闭考试</button>
+        <span id="examAccessUpdated" class="hint-text"></span>
+      </div>
+      <div class="form-grid" style="margin-top:10px">
+        <label class="form-label">开放班级（逗号/换行/顿号分隔）
+          <textarea class="textarea-input" id="examAccessClasses" rows="3" placeholder="工网25C1（工网应用25C1班）"></textarea>
+          <span class="field-hint">默认 工网25C1（工网应用25C1班）；留空则仅按姓名/学号白名单或登录要求判定。</span>
         </label>
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
-          <input type="checkbox" id="examAccessRequireLogin" style="width:18px;height:18px">
-          必须登录后才能参加
+        <label class="form-label">姓名白名单（次要，逗号/换行分隔）
+          <textarea class="textarea-input" id="examAccessStudents" rows="3" placeholder="张三&#10;徐雯"></textarea>
+        </label>
+        <label class="form-label">学号白名单（次要，逗号/换行分隔）
+          <textarea class="textarea-input" id="examAccessStudentIds" rows="3" placeholder="2025001&#10;2523161106"></textarea>
         </label>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:14px">
-        <label style="display:flex;flex-direction:column;gap:6px;font-size:15px;color:#374151">
-          姓名白名单（每行或逗号分隔）
-          <textarea id="examAccessStudents" rows="5" placeholder="例如：张三&#10;徐雯" style="width:100%;padding:10px;border:1px solid #e2e2e3;border-radius:6px;font-family:inherit;font-size:15px;color:#213547;resize:vertical"></textarea>
-        </label>
-        <label style="display:flex;flex-direction:column;gap:6px;font-size:15px;color:#374151">
-          学号白名单（每行或逗号分隔）
-          <textarea id="examAccessStudentIds" rows="5" placeholder="例如：2025001&#10;2523161106" style="width:100%;padding:10px;border:1px solid #e2e2e3;border-radius:6px;font-family:inherit;font-size:15px;color:#213547;resize:vertical"></textarea>
-        </label>
-      </div>
-      <div style="font-size:14px;color:#6b7280;line-height:1.7;margin-top:10px">
-        说明：姓名白名单命中姓名，学号白名单命中数据库学号，满足任一即可参加。白名单留空且勾选“必须登录”时，表示所有已登录学生都可以参加；未登录始终不能写入考试进度。仅作用于期末实操 A/B 两卷，不影响综合项目一/二。保存后立即生效。
-      </div>
-      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px">
+      <div class="exam-access-foot">
+        <label class="checkbox-label"><input type="checkbox" id="examAccessRequireLogin"> 必须登录后才能参加</label>
         <button class="btn primary" id="examAccessSaveBtn" onclick="saveExamAccessConfig()">保存设置</button>
-        <span id="examAccessUpdated" style="font-size:14px;color:#6b7280"></span>
       </div>
+      <div class="field-hint" style="margin-top:6px">说明：姓名、学号、班级任一命中即允许；开放班级与白名单均留空且勾选“必须登录”时，所有已登录学生可参加（未登录不可写入）。仅作用于期末 A/B 与独立实操考试，不影响综合项目一/二；保存后立即生效。</div>
     </div>
+    <div class="exam-attempt-toolbar">
+      <span class="panel-title" style="margin:0">学生成绩列表</span>
+      <label class="inline-label">班级：
+        <select id="examAttemptClassFilter" class="select-input" onchange="loadExamAttempts()">
+          <option value="工网25C1">工网25C1（工网应用25C1班）</option>
+          <option value="all">全部班级</option>
+          <option value="未分班">未分班</option>
+        </select>
+      </label>
+      <button class="btn" id="examAttemptExportBtn" onclick="exportExamAttemptsCsv()">导出期末实操考试成绩 CSV</button>
+      <button class="btn secondary" onclick="loadExamAttempts()">刷新</button>
+    </div>
+  </section>
+  <section class="table-wrap" id="examAttemptTable">
+    <div class="loading">加载中...</div>
   </section>
 
   <!-- 综合项目按题统计 -->
-  <section class="controls" style="margin-top:28px">
+  <section class="controls" style="margin-top:22px">
     <h2>
-      <span id="assessStatsTitle">📈 综合项目按题统计</span>
-      <button class="btn" onclick="exportAssessCsv()">📥 导出按题统计 CSV</button>
-      <button class="btn secondary" onclick="loadAssessStats()">🔄 刷新</button>
+      <span id="assessStatsTitle">综合项目按题统计</span>
+      <button class="btn" onclick="exportAssessCsv()">导出按题统计 CSV</button>
+      <button class="btn secondary" onclick="loadAssessStats()">刷新</button>
     </h2>
-    <div id="assessStatsDesc" style="font-size:16px;color:#6b7280">全班每道综合项目的提交数、通过率、平均分、提示档位和用时。分数由前端计算，仅作教学参考。</div>
+    <div id="assessStatsDesc" class="section-desc">全班每道综合项目的提交数、通过率、平均分、提示档位和用时。分数由前端计算，仅作教学参考。</div>
   </section>
   <section class="table-wrap" id="assessStats">
     <div class="loading">加载中...</div>
   </section>
 
   <!-- 综合项目评分点失败分布 -->
-  <section class="controls" style="margin-top:28px">
+  <section class="controls" style="margin-top:22px">
     <h2>
-      <span id="assessCheckTitle">🧩 评分点失败分布</span>
-      <button class="btn" onclick="exportAssessCheckCsv()">📥 导出评分点 CSV</button>
-      <button class="btn secondary" onclick="loadAssessCheckStats()">🔄 刷新</button>
+      <span id="assessCheckTitle">评分点失败分布</span>
+      <button class="btn" onclick="exportAssessCheckCsv()">导出评分点 CSV</button>
+      <button class="btn secondary" onclick="loadAssessCheckStats()">刷新</button>
     </h2>
-    <div id="assessCheckDesc" style="font-size:16px;color:#6b7280">每道综合项目里各评分点的累计失败次数与比例（按提交次数算，含重做），便于讲评时找准全班卡点。</div>
+    <div id="assessCheckDesc" class="section-desc">每道综合项目里各评分点的累计失败次数与比例（按提交次数算，含重做），便于讲评时找准全班卡点。</div>
   </section>
   <section class="table-wrap" id="assessChecks">
     <div class="loading">加载中...</div>
   </section>
 
   <!-- 学生问卷 -->
-  <section class="controls" style="margin-top:28px">
+  <section class="controls" style="margin-top:22px">
     <h2>
-      📝 课程问卷
-      <button class="btn" onclick="exportSurveyCsv('key')">📥 导出问卷 CSV（题号）</button>
-      <button class="btn" onclick="exportSurveyCsv('zh')">📥 导出问卷 CSV（中文）</button>
-      <button class="btn secondary" onclick="loadSurvey()">🔄 刷新</button>
+      <span>课程问卷</span>
+      <button class="btn" onclick="exportSurveyCsv('key')">导出问卷 CSV（题号）</button>
+      <button class="btn" onclick="exportSurveyCsv('zh')">导出问卷 CSV（中文）</button>
+      <button class="btn secondary" onclick="loadSurvey()">刷新</button>
     </h2>
-    <div style="font-size:16px;color:#6b7280">学生问卷 /textbook/survey/ 的提交情况；匿名提交显示为“匿名”，不关联沙盒进度。</div>
+    <div class="section-desc">学生问卷 /textbook/survey/ 的提交情况；匿名提交显示为“匿名”，不关联沙盒进度。</div>
   </section>
   <section class="table-wrap" id="surveyTable">
     <div class="loading">加载中...</div>
   </section>
-  <section class="table-wrap" id="surveyDist" style="margin-top:12px"></section>
+  <section class="table-wrap" id="surveyDist" style="margin-top:10px"></section>
 
   <!-- 访问统计 -->
-  <section class="controls" style="margin-top:28px">
+  <section class="controls" style="margin-top:22px">
     <h2>
-      👁 访问统计
-      <button class="btn secondary" onclick="loadViews()">🔄 刷新</button>
+      <span>访问统计</span>
+      <button class="btn secondary" onclick="loadViews()">刷新</button>
     </h2>
-    <div style="font-size:16px;color:#6b7280">教材站页面浏览；同一标签页同一页只计一次，刷新不重复计数。</div>
+    <div class="section-desc">教材站页面浏览；同一标签页同一页只计一次，刷新不重复计数。</div>
   </section>
   <section class="table-wrap" id="viewsSummary">
     <div class="loading">加载中...</div>
   </section>
-  <section class="table-wrap" id="viewsTop" style="margin-top:12px"></section>
-  <section class="table-wrap" id="viewsDaily" style="margin-top:12px"></section>
+  <section class="table-wrap" id="viewsTop" style="margin-top:10px"></section>
+  <section class="table-wrap" id="viewsDaily" style="margin-top:10px"></section>
 
   <!-- Bug 反馈 -->
-  <section class="controls" style="margin-top:28px">
-    <h2>🐛 Bug 反馈 · 抓虫有奖</h2>
+  <section class="controls" style="margin-top:22px">
+    <h2>Bug 反馈</h2>
     <div id="bugList"><div class="loading">加载中...</div></div>
   </section>
 </main>
@@ -301,15 +415,50 @@ tbody tr:last-child td { border-bottom: none; }
 <!-- 导入模态框 -->
 <div class="modal-overlay" id="importModal">
   <div class="modal-box">
-    <h3>📤 CSV 批量导入学生</h3>
-    <p style="color:#6b7280;font-size:15px;margin-bottom:12px">格式：第一行为表头，至少包含“姓名/name”，可选“学号/班级”。示例：</p>
-    <pre style="background:#000;border:1px solid #e2e2e3;padding:10px;font-size:13px;color:#6b7280;overflow:auto">姓名,学号,班级
+    <h3>CSV 批量导入学生</h3>
+    <p class="section-desc" style="margin-bottom:10px">格式：第一行为表头，至少包含“姓名/name”，可选“学号/班级”。示例：</p>
+    <pre class="import-pre">姓名,学号,班级
 柏亚伟,2523052101,机电25D1
 张三,,</pre>
     <textarea id="csvInput" placeholder="粘贴 CSV 内容..."></textarea>
     <div class="modal-actions">
       <button class="btn" onclick="closeImportModal()">取消</button>
       <button class="btn primary" onclick="submitImport()">导入</button>
+    </div>
+  </div>
+</div>
+
+<!-- 期末实操考试：查看/打印评分结果表 -->
+<div class="modal-overlay" id="examResultModal">
+  <div class="modal-box wide">
+    <div class="modal-head no-print">
+      <h3>期末实操考试评分结果表</h3>
+      <button class="modal-close" onclick="closeExamResultModal()" title="关闭">×</button>
+    </div>
+    <div id="examResultContent"></div>
+    <div class="modal-actions no-print">
+      <button class="btn secondary" onclick="window.print()">打印结果表</button>
+      <button class="btn" onclick="closeExamResultModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
+<!-- 期末实操考试：修改成绩 -->
+<div class="modal-overlay" id="examScoreModal">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>修改考试成绩</h3>
+      <button class="modal-close" onclick="closeExamScoreModal()" title="关闭">×</button>
+    </div>
+    <div id="examScoreStudentInfo" class="section-desc"></div>
+    <div id="examScoreInputs" class="score-grid"></div>
+    <div class="score-total">合计：<b id="examScoreTotal">0</b> / 50</div>
+    <label class="form-label">教师备注
+      <textarea id="examScoreRemark" class="textarea-input" rows="3" maxlength="1000"></textarea>
+    </label>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeExamScoreModal()">取消</button>
+      <button class="btn primary" id="examScoreSaveBtn" onclick="saveExamScore()">保存成绩</button>
     </div>
   </div>
 </div>
@@ -499,7 +648,7 @@ function renderTable() {
       const barCls= pct>=80?'high': pct>=40?'mid':'';
       const sidDisplay = s.studentId ? esc(s.studentId) : '<span style="color:#9ca3af">—</span>';
       const pwDisplay = s.hasPassword
-        ? '<span title="已设置个人密码" style="color:#16a34a;cursor:help">🔒</span>'
+        ? '<span title="已设置个人密码" style="color:#15803d;cursor:help">已设密</span>'
         : '<span title="初始密码 123456" style="color:#b45309;cursor:help">初始</span>';
       html+='<tr>'+
         '<td>'+esc(s.name)+'</td>'+
@@ -617,15 +766,15 @@ function updateLabTexts() {
   const isPlc = lab === 'plc';
   const sel = $('labSelect');
   if (sel) sel.value = lab;
-  if ($('labSectionTitle')) $('labSectionTitle').textContent = isPlc ? '📚 软 PLC 任务成绩' : '📚 沙盒成绩';
+  if ($('labSectionTitle')) $('labSectionTitle').textContent = isPlc ? '软 PLC 任务成绩' : '沙盒成绩';
   if ($('labSectionDesc')) $('labSectionDesc').textContent = isPlc
     ? '软 PLC /textbook/labs/plc 的任务完成与得分，分数由服务端按判分项重算。'
     : '教材网页沙盒 /textbook/labs/all 的完成情况，学生登录沙盒后自动同步。';
-  if ($('assessStatsTitle')) $('assessStatsTitle').textContent = isPlc ? '📈 PLC 任务按题统计' : '📈 综合项目按题统计';
+  if ($('assessStatsTitle')) $('assessStatsTitle').textContent = isPlc ? 'PLC 任务按题统计' : '综合项目按题统计';
   if ($('assessStatsDesc')) $('assessStatsDesc').textContent = isPlc
     ? '全班每道 PLC 任务的提交数、通过率、平均分和满分；0 分计入平均分。'
     : '全班每道综合项目的提交数、通过率、平均分、提示档位和用时。分数由前端计算，仅作教学参考。';
-  if ($('assessCheckTitle')) $('assessCheckTitle').textContent = isPlc ? '🧩 PLC 评分点失败分布' : '🧩 评分点失败分布';
+  if ($('assessCheckTitle')) $('assessCheckTitle').textContent = isPlc ? 'PLC 评分点失败分布' : '评分点失败分布';
   if ($('assessCheckDesc')) $('assessCheckDesc').textContent = isPlc
     ? '每道 PLC 任务里各评分点的累计失败次数与比例（按提交次数算，含重做）。'
     : '每道综合项目里各评分点的累计失败次数与比例（按提交次数算，含重做），便于讲评时找准全班卡点。';
@@ -965,10 +1114,48 @@ async function loadLabProgress() {
   renderLabTable();
 }
 
-// ===== 期末实操考试开放控制 =====
+// ===== 期末实操考试管理 =====
+const PRACTICAL_STEP = 'final-exam-practical';
+const PRACTICAL_GROUPS = [
+  { id: 'ping', label: '网络连通', max: 3 },
+  { id: 'login', label: '远程登录', max: 5 },
+  { id: 'docker', label: '看板容器', max: 12 },
+  { id: 'page', label: '看板页面', max: 10 },
+  { id: 'fw', label: '防火墙规则', max: 12 },
+  { id: 'sshd', label: 'SSH加固', max: 8 }
+];
 let examAccessConfigCache = null;
+let examAttemptRowsCache = [];
+let examScoreEditing = null;
+
 function splitExamAccessList(v) {
-  return String(v || '').split(/[\n,，;；]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+  return String(v || '').split(/[\n,，;；、]+/).map(function (s) { return s.trim(); }).filter(Boolean);
+}
+function examStatusText(st) {
+  return { not_started: '未开始', in_progress: '考试中', submitted: '已交卷', expired: '已超时' }[st] || st;
+}
+function fmtExamTs(ms) {
+  if (ms == null || ms === '' || !Number.isFinite(Number(ms))) return '—';
+  const d = new Date(Number(ms));
+  if (!Number.isFinite(d.getTime())) return '—';
+  const p = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' +
+    p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function examDurationText(r) {
+  if (r.status === 'submitted' && r.startedAt && r.submittedAt) {
+    return ((r.submittedAt - r.startedAt) / 60000).toFixed(1) + ' 分钟';
+  }
+  if (r.status === 'in_progress' && r.startedAt) {
+    return '已用 ' + ((Date.now() - r.startedAt) / 60000).toFixed(1) + ' 分钟';
+  }
+  if (r.status === 'expired') return '90.0 分钟';
+  return '—';
+}
+function examResultDurationText(d) {
+  if (d.submittedAt && d.startedAt) return ((d.submittedAt - d.startedAt) / 60000).toFixed(1) + ' 分钟';
+  if (d.status === 'expired') return '90.0 分钟';
+  return '—';
 }
 async function loadExamAccessConfig() {
   const status = $('examAccessStatus');
@@ -981,13 +1168,16 @@ async function loadExamAccessConfig() {
   }
   const c = data.data || {};
   examAccessConfigCache = c;
-  $('examAccessOpen').checked = c.open !== false;
   $('examAccessRequireLogin').checked = c.requireLogin !== false;
+  $('examAccessClasses').value = (c.allowedClasses || []).join('\n');
   $('examAccessStudents').value = (c.allowedStudents || []).join('\n');
   $('examAccessStudentIds').value = (c.allowedStudentIds || []).join('\n');
-  const openText = c.open !== false
-    ? '<span style="color:#16a34a;font-weight:600">已开放</span>'
-    : '<span style="color:#dc2626;font-weight:600">已关闭</span>';
+  const openText = c.open === true
+    ? '<span style="color:#15803d;font-weight:600">已开放</span>'
+    : '<span style="color:#b91c1c;font-weight:600">已关闭</span>';
+  const classes = (c.allowedClasses || []).map(function (x) {
+    return x === '工网25C1' ? '工网25C1（工网应用25C1班）' : x;
+  }).join('、') || '（空）';
   const names = (c.allowedStudents || []).join('、') || '（空）';
   const ids = (c.allowedStudentIds || []).join('、') || '（空）';
   const loginText = c.requireLogin !== false ? '必须登录' : '不要求登录';
@@ -995,20 +1185,45 @@ async function loadExamAccessConfig() {
   status.innerHTML = '<b>当前状态：</b>' + openText +
     '　<b>登录要求：</b>' + loginText +
     '　<b>来源：</b>' + esc(srcText) +
-    '<div style="margin-top:6px;color:#6b7280;font-size:14px">姓名白名单：' + esc(names) +
+    '<div style="margin-top:4px">开放班级：' + esc(classes) +
+    '<br>姓名白名单：' + esc(names) +
     '<br>学号白名单：' + esc(ids) +
     '<br>生效步骤：' + esc((c.steps || []).join('、') || '（空）') + '</div>';
   $('examAccessUpdated').textContent = c.updatedAt ? '最后更新时间：' + c.updatedAt : '尚未通过后台保存，当前使用默认配置';
+  const filter = $('examAttemptClassFilter');
+  if (filter) {
+    const existing = Array.from(filter.options).map((o) => o.value);
+    (c.allowedClasses || []).forEach((cls) => {
+      if (cls && !existing.includes(cls)) {
+        const opt = document.createElement('option');
+        opt.value = cls;
+        opt.textContent = cls === '工网25C1' ? '工网25C1（工网应用25C1班）' : cls;
+        filter.appendChild(opt);
+      }
+    });
+  }
+}
+async function setExamOpen(open) {
+  const data = await api('/lab/exam-access/config', {
+    method: 'PUT',
+    body: JSON.stringify({ open: !!open })
+  });
+  if (!data) return;
+  if (!data.ok) { showToast(data.error || '操作失败', 'error'); return; }
+  showToast(open ? '考试已开放，立即生效' : '考试已关闭', 'success');
+  await loadExamAccessConfig();
+  await loadExamAttempts();
 }
 async function saveExamAccessConfig() {
   const btn = $('examAccessSaveBtn');
   if (btn) btn.disabled = true;
   try {
     const body = {
-      open: $('examAccessOpen').checked,
+      open: !!(examAccessConfigCache && examAccessConfigCache.open === true),
       requireLogin: $('examAccessRequireLogin').checked,
+      allowedClasses: splitExamAccessList($('examAccessClasses').value),
       allowedStudents: splitExamAccessList($('examAccessStudents').value),
-      allowedStudentIds: splitExamAccessList($('examAccessStudentIds').value),
+      allowedStudentIds: splitExamAccessList($('examAccessStudentIds').value)
     };
     if (examAccessConfigCache && Array.isArray(examAccessConfigCache.steps)) {
       body.steps = examAccessConfigCache.steps;
@@ -1018,9 +1233,251 @@ async function saveExamAccessConfig() {
     if (!data.ok) { showToast(data.error || '保存失败', 'error'); return; }
     showToast('考试开放设置已保存，立即生效', 'success');
     await loadExamAccessConfig();
+    await loadExamAttempts();
   } finally {
     if (btn) btn.disabled = false;
   }
+}
+async function refreshExamAdmin() {
+  await Promise.all([
+    loadExamAccessConfig().catch(function (e) { console.error('loadExamAccessConfig', e); }),
+    loadExamAttempts().catch(function (e) { console.error('loadExamAttempts', e); })
+  ]);
+}
+function examGroupsSummary(r) {
+  const gs = r.groups || [];
+  if (!gs.some((g) => g.score != null)) return '<span style="color:#94a3b8">—</span>';
+  return '<div class="group-summary">' + gs.map((g) =>
+    esc(g.label || g.id) + ' ' + (g.score == null ? '—' : g.score) + '/' + g.max
+  ).join(' · ') + '</div>';
+}
+async function loadExamAttempts() {
+  const box = $('examAttemptTable');
+  if (!box) return;
+  const sel = $('examAttemptClassFilter');
+  const cls = (sel && sel.value) || '工网25C1';
+  const q = new URLSearchParams({ step: PRACTICAL_STEP });
+  if (cls && cls !== 'all') q.set('class', cls);
+  const data = await api('/lab/exam-attempts?' + q.toString());
+  if (!data) return;
+  if (!data.ok) {
+    box.innerHTML = '<div class="empty">' + esc(data.error || '加载考试成绩失败') + '</div>';
+    return;
+  }
+  examAttemptRowsCache = Array.isArray(data.data) ? data.data : [];
+  renderExamAttemptTable();
+}
+function renderExamAttemptTable() {
+  const box = $('examAttemptTable');
+  if (!box) return;
+  const rows = examAttemptRowsCache;
+  if (!rows.length) {
+    box.innerHTML = '<div class="empty">暂无学生成绩记录</div>';
+    return;
+  }
+  let html = '<table><thead><tr>' +
+    '<th>姓名</th><th>学号</th><th>班级</th><th>状态</th><th>开考时间</th><th>交卷时间</th>' +
+    '<th>用时</th><th>总分(/50)</th><th>6 项得分摘要</th><th>教师调整</th><th>操作</th>' +
+    '</tr></thead><tbody>';
+  rows.forEach((r, idx) => {
+    const status = '<span class="status-badge ' + esc(r.status || 'not_started') + '">' +
+      esc(examStatusText(r.status || 'not_started')) + '</span>';
+    const scoreText = r.score == null ? '<span style="color:#94a3b8">—</span>' : '<b>' + esc(r.score) + '</b> / 50';
+    const adjusted = r.teacherModifiedAt
+      ? '<span style="color:#b45309" title="' + esc(r.teacherRemark || '') + '">是</span>'
+      : '<span style="color:#94a3b8">否</span>';
+    const canEdit = r.status === 'submitted' || r.status === 'expired';
+    let actions = '<div class="action-group">' +
+      '<button class="detail-btn" data-exam-idx="' + idx + '" data-exam-action="view">查看结果</button>';
+    if (canEdit) {
+      actions += '<button class="detail-btn" data-exam-idx="' + idx + '" data-exam-action="edit">修改成绩</button>';
+    }
+    if (r.status !== 'not_started') {
+      actions += '<button class="detail-btn" data-exam-idx="' + idx + '" data-exam-action="reset">重置考试</button>';
+    }
+    actions += '</div>';
+    html += '<tr>' +
+      '<td>' + esc(r.name) + '</td>' +
+      '<td>' + (r.studentId ? esc(r.studentId) : '<span style="color:#94a3b8">—</span>') + '</td>' +
+      '<td>' + esc(r.className || '未分班') + '</td>' +
+      '<td class="nowrap">' + status + '</td>' +
+      '<td class="nowrap">' + esc(fmtExamTs(r.startedAt)) + '</td>' +
+      '<td class="nowrap">' + esc(fmtExamTs(r.submittedAt)) + '</td>' +
+      '<td class="nowrap">' + esc(examDurationText(r)) + '</td>' +
+      '<td class="nowrap">' + scoreText + '</td>' +
+      '<td>' + examGroupsSummary(r) + '</td>' +
+      '<td>' + adjusted + '</td>' +
+      '<td>' + actions + '</td>' +
+      '</tr>';
+  });
+  html += '</tbody></table>';
+  box.innerHTML = html;
+  box.querySelectorAll('[data-exam-action]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const row = examAttemptRowsCache[Number(btn.getAttribute('data-exam-idx'))];
+      if (!row) return;
+      const action = btn.getAttribute('data-exam-action');
+      if (action === 'view') viewExamAttempt(row.name);
+      else if (action === 'edit') openExamScoreModal(row);
+      else if (action === 'reset') resetExamAttempt(row.name);
+    });
+  });
+}
+async function viewExamAttempt(name) {
+  const data = await api('/lab/exam-attempt?step=' + encodeURIComponent(PRACTICAL_STEP) +
+    '&student=' + encodeURIComponent(name));
+  if (!data) return;
+  if (!data.ok) { showToast(data.error || '加载评分结果失败', 'error'); return; }
+  renderExamResultModal(data.data || {});
+  $('examResultModal').classList.add('show');
+}
+function renderExamResultModal(d) {
+  const box = $('examResultContent');
+  if (!box) return;
+  const stu = d.student || {};
+  const groups = d.groups || [];
+  const items = d.items || [];
+  const groupRows = groups.map((g, i) =>
+    '<tr><td>' + (i + 1) + '</td><td>' + esc(g.label || g.id) + '</td><td>' + esc(g.max) +
+    '</td><td>' + (g.score == null ? '' : esc(g.score)) + '</td></tr>'
+  ).join('');
+  const itemsHtml = items.length
+    ? '<table><thead><tr><th>任务模块</th><th>评分点 ID</th><th>评分点</th><th>分值</th><th>是否达成</th></tr></thead><tbody>' +
+      items.map((it) => '<tr><td>' + esc(it.group || '') + '</td><td>' + esc(it.id || '') + '</td><td>' +
+        esc(it.label || '') + '</td><td>' + esc(it.weight) + '</td><td>' + (it.ok ? '是' : '否') + '</td></tr>').join('') +
+      '</tbody></table>'
+    : '<div class="section-desc">暂无子项评分明细</div>';
+  const submitMethod = d.submittedAt
+    ? (d.submitReason === 'timeout' ? '超时自动交卷' : '手动交卷')
+    : (d.status === 'expired' ? '超时未交卷' : '—');
+  const modified = d.teacherModifiedAt ? fmtExamTs(d.teacherModifiedAt) : '—';
+  const remark = d.teacherRemark || '—';
+  box.innerHTML = '<div class="result-sheet">' +
+    '<h2>《工业互联网基础》期末实操考试评分结果表</h2>' +
+    '<div class="result-sub">独立实操考试 · 满分 50 分 · 限时 90 分钟</div>' +
+    '<div class="result-meta">' +
+      '<div><b>姓名：</b>' + esc(stu.name || '—') + '</div>' +
+      '<div><b>学号：</b>' + esc(stu.studentId || '—') + '</div>' +
+      '<div><b>班级：</b>' + esc(stu.className || '—') + '</div>' +
+      '<div><b>状态：</b>' + esc(examStatusText(d.status || 'not_started')) + '</div>' +
+      '<div><b>开考时间：</b>' + esc(fmtExamTs(d.startedAt)) + '</div>' +
+      '<div><b>交卷时间：</b>' + esc(fmtExamTs(d.submittedAt)) + '</div>' +
+      '<div><b>用时：</b>' + esc(examResultDurationText(d)) + '</div>' +
+      '<div><b>提交方式：</b>' + esc(submitMethod) + '</div>' +
+    '</div>' +
+    '<div class="result-total">总分：' + (d.score == null ? '—' : esc(d.score)) + ' / 50</div>' +
+    '<div class="result-section-title">任务模块配分与得分</div>' +
+    '<table><thead><tr><th>序号</th><th>任务模块</th><th>配分</th><th>得分</th></tr></thead><tbody>' +
+      groupRows +
+      '<tr><td colspan="2"><b>合计</b></td><td><b>50</b></td><td><b>' +
+        (d.score == null ? '' : esc(d.score)) + '</b></td></tr>' +
+    '</tbody></table>' +
+    '<div class="result-section-title">子项评分明细</div>' + itemsHtml +
+    '<div class="result-section-title">教师调整信息</div>' +
+    '<div>调整时间：' + esc(modified) + '</div>' +
+    '<div>教师备注：' + esc(remark) + '</div>' +
+  '</div>';
+}
+function closeExamResultModal() {
+  const m = $('examResultModal');
+  if (m) m.classList.remove('show');
+}
+function openExamScoreModal(r) {
+  examScoreEditing = r;
+  $('examScoreStudentInfo').innerHTML = '<b>' + esc(r.name) + '</b> · 学号 ' +
+    esc(r.studentId || '—') + ' · ' + esc(r.className || '未分班') + ' · 当前状态：' +
+    esc(examStatusText(r.status));
+  let html = '';
+  PRACTICAL_GROUPS.forEach((def) => {
+    const g = (r.groups || []).find((x) => x.id === def.id);
+    const val = g && g.score != null ? g.score : 0;
+    html += '<div class="score-row"><label>' + esc(def.label) + '（0–' + def.max + '）</label>' +
+      '<input type="number" min="0" max="' + def.max + '" step="1" data-exam-score="' + def.id +
+      '" value="' + val + '" oninput="updateExamScoreTotal()"></div>';
+  });
+  $('examScoreInputs').innerHTML = html;
+  $('examScoreRemark').value = r.teacherRemark || '';
+  updateExamScoreTotal();
+  $('examScoreModal').classList.add('show');
+}
+function updateExamScoreTotal() {
+  let total = 0;
+  document.querySelectorAll('[data-exam-score]').forEach((inp) => {
+    const v = Number(inp.value);
+    if (Number.isFinite(v) && v > 0) total += v;
+  });
+  const out = $('examScoreTotal');
+  if (out) out.textContent = String(Math.round(total * 100) / 100);
+}
+function closeExamScoreModal() {
+  const m = $('examScoreModal');
+  if (m) m.classList.remove('show');
+  examScoreEditing = null;
+}
+async function saveExamScore() {
+  if (!examScoreEditing) return;
+  const groups = [];
+  let err = '';
+  PRACTICAL_GROUPS.forEach((def) => {
+    const inp = document.querySelector('[data-exam-score="' + def.id + '"]');
+    const v = Number(inp ? inp.value : 0);
+    if (!Number.isFinite(v) || v < 0 || v > def.max) {
+      err = def.label + ' 得分需在 0–' + def.max + ' 之间';
+      return;
+    }
+    groups.push({ id: def.id, score: v });
+  });
+  if (err) { showToast(err, 'error'); return; }
+  const btn = $('examScoreSaveBtn');
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api('/lab/exam-attempt/score', {
+      method: 'PUT',
+      body: JSON.stringify({
+        step: PRACTICAL_STEP,
+        student: examScoreEditing.name,
+        groups,
+        remark: $('examScoreRemark').value
+      })
+    });
+    if (!data) return;
+    if (!data.ok) { showToast(data.error || '保存成绩失败', 'error'); return; }
+    showToast('成绩已更新', 'success');
+    closeExamScoreModal();
+    await loadExamAttempts();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+async function resetExamAttempt(name) {
+  if (!confirm('确认重置 ' + name + ' 的期末实操考试？重置后该生可在考试开放期间重新开始。')) return;
+  const data = await api('/lab/exam-attempt/reset', {
+    method: 'POST',
+    body: JSON.stringify({ step: PRACTICAL_STEP, student: name })
+  });
+  if (!data) return;
+  if (!data.ok) { showToast(data.error || '重置失败', 'error'); return; }
+  showToast('已重置 ' + name + ' 的考试记录', 'success');
+  await loadExamAttempts();
+}
+async function exportExamAttemptsCsv() {
+  const sel = $('examAttemptClassFilter');
+  const cls = sel ? sel.value : '工网25C1';
+  const q = new URLSearchParams({ step: PRACTICAL_STEP });
+  if (cls && cls !== 'all') q.set('class', cls);
+  const res = await fetch(API + '/lab/exam-attempts.csv?' + q.toString(), {
+    headers: { 'Authorization': 'Bearer ' + getToken() }
+  });
+  if (!res.ok) { showToast('导出失败，请重新登录或确认权限', 'error'); return; }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'final-exam-practical-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '.csv';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 async function exportLabCsv() {
@@ -1190,17 +1647,17 @@ async function loadBugReports(){
   const data=await api('/teacher/bug-reports');
   if(!data){ return; }
   const list=data.data||[];
-  if(!list.length){ box.innerHTML='<div class="empty">暂无 Bug 反馈。学生会在右下角「🐛 反馈 Bug · 抓虫有奖」入口提交。</div>'; return; }
+  if(!list.length){ box.innerHTML='<div class="empty">暂无 Bug 反馈。学生会在右下角「反馈 Bug」入口提交。</div>'; return; }
   let html='<div style="display:flex;flex-direction:column;gap:8px">';
   list.forEach(r=>{
-    html+='<div style="border:1px solid #e2e2e3;background:#f6f6f7;padding:12px 14px;border-radius:6px">'+
-      '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">'+
+    html+='<div style="border:1px solid #d8dee7;background:#fff;padding:10px 12px;border-radius:5px">'+
+      '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px">'+
         '<b style="color:#b45309">'+esc(r.name)+'</b>'+
-        (r.location?'<span style="color:#3451b2;font-size:15px">📍 '+esc(r.location)+'</span>':'')+
-        '<span style="color:#6b7280;font-size:15px;flex:1">'+esc(r.created_at||'')+'</span>'+
-        '<button class="btn" style="padding:2px 10px;font-size:14px" onclick="delBug('+r.id+')">删除</button>'+
+        (r.location?'<span style="color:#1f5f99;font-size:12px">位置：'+esc(r.location)+'</span>':'')+
+        '<span style="color:#64748b;font-size:12px;flex:1">'+esc(r.created_at||'')+'</span>'+
+        '<button class="btn" style="padding:2px 8px;font-size:11px" onclick="delBug('+r.id+')">删除</button>'+
       '</div>'+
-      '<div style="color:#213547;font-size:16px;line-height:1.6;white-space:pre-wrap">'+esc(r.content)+'</div>'+
+      '<div style="color:#1f2937;font-size:12px;line-height:1.5;white-space:pre-wrap">'+esc(r.content)+'</div>'+
     '</div>';
   });
   html+='</div>';
@@ -1223,6 +1680,7 @@ function logout(){ sessionStorage.clear(); window.location.href='/textbook/admin
   // 各区块独立加载：一个失败不影响其它区块
   loadLabProgress().catch(function (e) { console.error('loadLabProgress', e); });
   loadExamAccessConfig().catch(function (e) { console.error('loadExamAccessConfig', e); });
+  loadExamAttempts().catch(function (e) { console.error('loadExamAttempts', e); });
   loadAssessStats().catch(function (e) { console.error('loadAssessStats', e); });
   loadAssessCheckStats().catch(function (e) { console.error('loadAssessCheckStats', e); });
   loadSurvey().catch(function (e) { console.error('loadSurvey', e); });

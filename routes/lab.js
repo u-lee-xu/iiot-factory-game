@@ -52,9 +52,12 @@ router.use((req, res, next) => {
   if (req.path === '/progress' || req.path.indexOf('/progress/') === 0 ||
       req.path === '/project' ||
       req.path === '/exam-access' || req.path.indexOf('/exam-access/') === 0 ||
+      req.path === '/exam-attempt' || req.path.indexOf('/exam-attempt/') === 0 ||
+      req.path === '/exam-attempts' || req.path.indexOf('/exam-attempts/') === 0 ||
+      req.path === '/exam-attempts.csv' ||
       req.path === '/exam-export.csv' || req.path === '/exam-export-checks.csv' ||
       req.path.indexOf('/assess-stats') === 0 || req.path.indexOf('/assess-check-stats') === 0) {
-    return next();   // 进度、考试开放、工程与教师统计接口鉴权后再限流（机房 NAT 下避免共用 IP 桶）
+    return next();   // 进度、考试开放、独立考试、工程与教师统计接口鉴权后再限流（机房 NAT 下避免共用 IP 桶）
   }
   return labLimiter(req, res, next);
 });
@@ -83,17 +86,32 @@ function normalizeTaskGroups(rawGroups, checks) {
   return out;
 }
 // 期末考试开放控制：默认值（后台未保存过配置时回退到 all.json；all.json 缺失时用内置默认）
-const DEFAULT_EXAM_STEPS = ['final-exam-lab', 'final-exam-lab-b'];
+const PRACTICAL_STEP = 'final-exam-practical';
+const PRACTICAL_MAX_SCORE = 50;
+const EXAM_DURATION_MS = 90 * 60 * 1000; // 5,400,000 ms
+const EXAM_SUBMIT_GRACE_MS = 5000;       // 到点后 5 秒内允许自动交卷落库
+const PRACTICAL_GROUPS = [
+  { id: 'ping', label: '网络连通', max: 3 },
+  { id: 'login', label: '远程登录', max: 5 },
+  { id: 'docker', label: '看板容器', max: 12 },
+  { id: 'page', label: '看板页面', max: 10 },
+  { id: 'fw', label: '防火墙规则', max: 12 },
+  { id: 'sshd', label: 'SSH加固', max: 8 }
+];
+const PRACTICAL_GROUP_IDS = new Set(PRACTICAL_GROUPS.map((g) => g.id));
+const DEFAULT_EXAM_STEPS = ['final-exam-lab', 'final-exam-lab-b', PRACTICAL_STEP];
 const DEFAULT_EXAM_ACCESS = {
-  open: true,
+  open: false,
   requireLogin: true,
+  allowedClasses: ['工网25C1'],
   allowedStudents: ['张三', '徐雯'],
   allowedStudentIds: ['2025001', '2523161106'],
   steps: DEFAULT_EXAM_STEPS.slice()
 };
 const EXAM_ACCESS_EMPTY_BASE = {
-  open: true,
+  open: false,
   requireLogin: true,
+  allowedClasses: [],
   allowedStudents: [],
   allowedStudentIds: [],
   steps: DEFAULT_EXAM_STEPS.slice()
@@ -102,9 +120,12 @@ const EXAM_ACCESS_LIMITS = { maxList: 500, maxItemLen: 64, maxSteps: 20 };
 
 function cloneExamAccess(cfg) {
   const c = cfg && typeof cfg === 'object' ? cfg : {};
+  const hasBool = typeof c.open === 'boolean';
+  const reqBool = typeof c.requireLogin === 'boolean';
   return {
-    open: c.open !== false,
-    requireLogin: c.requireLogin !== false,
+    open: hasBool ? c.open : false,
+    requireLogin: reqBool ? c.requireLogin : true,
+    allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses.slice() : [],
     allowedStudents: Array.isArray(c.allowedStudents) ? c.allowedStudents.slice() : [],
     allowedStudentIds: Array.isArray(c.allowedStudentIds) ? c.allowedStudentIds.slice() : [],
     steps: Array.isArray(c.steps) ? c.steps.slice() : DEFAULT_EXAM_STEPS.slice()
@@ -136,12 +157,14 @@ function normalizeExamAccess(raw, fallback) {
   };
   const openRaw = raw.open !== undefined ? raw.open : raw.isOpen;
   const requireLoginRaw = raw.requireLogin !== undefined ? raw.requireLogin : raw.require_login;
+  const classesRaw = raw.allowedClasses !== undefined ? raw.allowedClasses : raw.allowed_classes;
   const namesRaw = raw.allowedStudents !== undefined ? raw.allowedStudents : raw.allowed_students;
   const idsRaw = raw.allowedStudentIds !== undefined ? raw.allowedStudentIds : raw.allowed_student_ids;
   const stepsRaw = raw.steps !== undefined ? raw.steps : raw.allowed_steps;
   return {
     open: bool(openRaw, base.open),
     requireLogin: bool(requireLoginRaw, base.requireLogin),
+    allowedClasses: toList(classesRaw, base.allowedClasses),
     allowedStudents: toList(namesRaw, base.allowedStudents),
     allowedStudentIds: toList(idsRaw, base.allowedStudentIds),
     steps: stepsRaw === undefined ? base.steps : normalizeStepList(stepsRaw, base.steps)
@@ -170,13 +193,17 @@ function resolveExamAccess(labCfg) {
 // 已登录学生是否允许参加考试；student 为 null 表示未登录/无效 token
 function isExamAccessAllowed(cfg, student) {
   if (!cfg || !cfg.open) return false;
-  const hasLists = cfg.allowedStudents.length > 0 || cfg.allowedStudentIds.length > 0;
+  const hasLists = cfg.allowedStudents.length > 0 || cfg.allowedStudentIds.length > 0 ||
+    (Array.isArray(cfg.allowedClasses) && cfg.allowedClasses.length > 0);
   if (!student) return cfg.requireLogin === false && !hasLists;
   if (hasLists) {
     const name = student.name || '';
     const sid = student.studentId ? String(student.studentId) : '';
+    const cls = student.className ? String(student.className) : '';
     return (cfg.allowedStudents.length > 0 && cfg.allowedStudents.includes(name)) ||
-      (cfg.allowedStudentIds.length > 0 && sid !== '' && cfg.allowedStudentIds.includes(sid));
+      (cfg.allowedStudentIds.length > 0 && sid !== '' && cfg.allowedStudentIds.includes(sid)) ||
+      (Array.isArray(cfg.allowedClasses) && cfg.allowedClasses.length > 0 &&
+        cls !== '' && cfg.allowedClasses.includes(cls));
   }
   return true; // 白名单为空：仅要求已登录（requireLogin=false 时未登录也放行，见上）
 }
@@ -191,7 +218,8 @@ function getOptionalStudent(req) {
   const stu = db.findStudent(session.name);
   return {
     name: stu ? stu.name : session.name,
-    studentId: stu && stu.student_id ? String(stu.student_id) : ''
+    studentId: stu && stu.student_id ? String(stu.student_id) : '',
+    className: stu && stu.class_name ? String(stu.class_name) : ''
   };
 }
 function examAccessConfigResponse(config, overridden, updatedAt) {
@@ -199,6 +227,7 @@ function examAccessConfigResponse(config, overridden, updatedAt) {
   return {
     open: c.open,
     requireLogin: c.requireLogin,
+    allowedClasses: c.allowedClasses,
     allowedStudents: c.allowedStudents,
     allowedStudentIds: c.allowedStudentIds,
     steps: c.steps,
@@ -617,6 +646,11 @@ router.put('/exam-access/config', requireAuth, requireTeacher, progressLimiter, 
     }
     next.requireLogin = body.requireLogin;
   }
+  if (body.allowedClasses !== undefined) {
+    const r = validateStrictStringList(body.allowedClasses, 'allowedClasses');
+    if (r.error) return res.status(400).json({ ok: false, error: r.error });
+    next.allowedClasses = r.value;
+  }
   if (body.allowedStudents !== undefined) {
     const r = validateStrictStringList(body.allowedStudents, 'allowedStudents');
     if (r.error) return res.status(400).json({ ok: false, error: r.error });
@@ -642,6 +676,426 @@ router.put('/exam-access/config', requireAuth, requireTeacher, progressLimiter, 
   } catch (e) {
     res.status(500).json({ ok: false, error: '保存失败' });
   }
+});
+
+// ── 独立期末实操考试（单次 attempt / 90 分钟 / 改分与重置）──
+function parseAttemptResult(row) {
+  if (!row || !row.result_json) return null;
+  try {
+    const obj = JSON.parse(row.result_json);
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : null;
+  } catch (e) { return null; }
+}
+function canonicalPracticalGroups(rawGroups) {
+  const scoreMap = new Map();
+  (Array.isArray(rawGroups) ? rawGroups : []).forEach((g) => {
+    if (!g || g.id == null) return;
+    const v = Number(g.score);
+    if (Number.isFinite(v)) scoreMap.set(String(g.id), v);
+  });
+  return PRACTICAL_GROUPS.map((def) => ({
+    id: def.id,
+    label: def.label,
+    max: def.max,
+    score: scoreMap.has(def.id) ? scoreMap.get(def.id) : null
+  }));
+}
+function attemptStatusOf(row, now) {
+  if (!row) return 'not_started';
+  if (row.submitted_at != null) return 'submitted';
+  if (now >= Number(row.started_at) + EXAM_DURATION_MS) return 'expired';
+  return 'in_progress';
+}
+function buildAttemptData(row, now, studentInfo) {
+  const nowMs = Number(now) || Date.now();
+  const status = attemptStatusOf(row, nowMs);
+  const startedAt = row ? Number(row.started_at) : null;
+  const deadlineAt = row ? startedAt + EXAM_DURATION_MS : null;
+  const remainingMs = status === 'in_progress' ? Math.max(0, deadlineAt - nowMs) : 0;
+  const result = parseAttemptResult(row);
+  const data = {
+    step: PRACTICAL_STEP,
+    status,
+    serverNow: nowMs,
+    startedAt,
+    deadlineAt,
+    remainingMs,
+    submittedAt: row && row.submitted_at != null ? Number(row.submitted_at) : null,
+    submitReason: row && row.submit_reason ? row.submit_reason : null,
+    score: row && row.score != null && Number.isFinite(Number(row.score)) ? Number(row.score) : null,
+    maxScore: PRACTICAL_MAX_SCORE,
+    groups: canonicalPracticalGroups(result && result.groups),
+    items: result && Array.isArray(result.items) ? result.items : [],
+    teacherRemark: row && row.teacher_remark ? String(row.teacher_remark) : '',
+    teacherModifiedAt: row && row.teacher_modified_at != null ? Number(row.teacher_modified_at) : null
+  };
+  if (studentInfo) data.student = studentInfo;
+  return data;
+}
+function maybeMarkExpired(row, now) {
+  if (!row || row.submitted_at != null) return row;
+  if (now >= Number(row.started_at) + EXAM_DURATION_MS && row.submit_reason !== 'timeout') {
+    return db.markLabExamAttemptExpired(row.student, row.step, now);
+  }
+  return row;
+}
+function getStudentInfo(name) {
+  const stu = db.findStudent(name);
+  return {
+    name: stu ? stu.name : name,
+    studentId: stu && stu.student_id ? String(stu.student_id) : '',
+    className: stu && stu.class_name ? String(stu.class_name) : ''
+  };
+}
+function requirePracticalStudentAccess(req, res) {
+  if (req.session.role !== 'student') {
+    res.status(403).json({ ok: false, error: '仅学生可参加考试' });
+    return null;
+  }
+  const resolved = resolveExamAccess(getLabConfig('all'));
+  const student = getStudentInfo(req.session.name);
+  if (!isExamAccessAllowed(resolved.config, student)) {
+    res.status(403).json({ ok: false, error: '考试暂未开放或当前账号不在开放班级' });
+    return null;
+  }
+  return student;
+}
+function validatePracticalSubmitGroups(rawGroups) {
+  if (!Array.isArray(rawGroups)) return { error: 'groups 必须为数组' };
+  if (rawGroups.length !== PRACTICAL_GROUPS.length) return { error: 'groups 必须包含 6 个任务组' };
+  const byId = new Map();
+  for (const g of rawGroups) {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return { error: 'groups 数据格式不正确' };
+    const id = String(g.id || '');
+    if (!PRACTICAL_GROUP_IDS.has(id)) return { error: 'groups 包含未知任务组' };
+    if (byId.has(id)) return { error: 'groups 任务组重复' };
+    const def = PRACTICAL_GROUPS.find((x) => x.id === id);
+    if (typeof g.score !== 'number' || !Number.isFinite(g.score)) return { error: 'groups.score 必须为数字' };
+    if (g.score < 0 || g.score > def.max) {
+      return { error: '任务组 ' + id + ' 得分需在 0–' + def.max + ' 之间' };
+    }
+    byId.set(id, g.score);
+  }
+  if (byId.size !== PRACTICAL_GROUPS.length) return { error: 'groups 必须包含全部 6 个任务组' };
+  const groups = PRACTICAL_GROUPS.map((def) => ({
+    id: def.id, label: def.label, max: def.max, score: byId.get(def.id)
+  }));
+  const autoScore = Math.round(groups.reduce((sum, g) => sum + Number(g.score || 0), 0) * 100) / 100;
+  return { groups, autoScore };
+}
+function validatePracticalItems(rawItems) {
+  if (rawItems === undefined || rawItems === null) return { items: [] };
+  if (!Array.isArray(rawItems)) return { error: 'items 必须为数组' };
+  if (rawItems.length > 200) return { error: 'items 数量过多' };
+  const out = [];
+  for (const it of rawItems) {
+    if (!it || typeof it !== 'object' || Array.isArray(it)) return { error: 'items 数据格式不正确' };
+    const id = typeof it.id === 'string' ? it.id.trim() : '';
+    if (!id) return { error: 'items.id 不能为空' };
+    if (typeof it.weight !== 'number' || !Number.isFinite(it.weight)) return { error: 'items.weight 必须为数字' };
+    if (typeof it.ok !== 'boolean') return { error: 'items.ok 必须为布尔值' };
+    out.push({
+      id: id.slice(0, 100),
+      group: typeof it.group === 'string' ? it.group.slice(0, 100) : '',
+      label: typeof it.label === 'string' ? it.label.slice(0, 200) : '',
+      weight: it.weight,
+      ok: it.ok
+    });
+  }
+  return { items: out };
+}
+function validateTeacherScoreGroups(rawGroups) {
+  if (!Array.isArray(rawGroups)) return { error: 'groups 必须为数组' };
+  if (rawGroups.length !== PRACTICAL_GROUPS.length) return { error: 'groups 必须包含 6 个任务组' };
+  const byId = new Map();
+  for (const g of rawGroups) {
+    if (!g || typeof g !== 'object' || Array.isArray(g)) return { error: 'groups 数据格式不正确' };
+    const id = String(g.id || '');
+    if (!PRACTICAL_GROUP_IDS.has(id)) return { error: 'groups 包含未知任务组' };
+    if (byId.has(id)) return { error: 'groups 任务组重复' };
+    const def = PRACTICAL_GROUPS.find((x) => x.id === id);
+    const sc = Number(g.score);
+    if (g.score === undefined || g.score === null || typeof g.score === 'boolean' ||
+        !Number.isFinite(sc) || sc < 0 || sc > def.max) {
+      return { error: '任务组 ' + id + ' 得分需在 0–' + def.max + ' 之间' };
+    }
+    byId.set(id, sc);
+  }
+  if (byId.size !== PRACTICAL_GROUPS.length) return { error: 'groups 必须包含全部 6 个任务组' };
+  const groups = PRACTICAL_GROUPS.map((def) => ({
+    id: def.id, label: def.label, max: def.max, score: byId.get(def.id)
+  }));
+  const total = Math.round(groups.reduce((sum, g) => sum + Number(g.score || 0), 0) * 100) / 100;
+  return { groups, total };
+}
+function practicalClassFilter(rawClass) {
+  if (rawClass === undefined || rawClass === null) return undefined;
+  const cls = String(rawClass);
+  if (cls === '' || cls === 'all') return undefined;
+  if (cls === '未分班') return '';
+  return cls;
+}
+function buildAttemptListRow(r, now) {
+  const hasAttempt = r.started_at != null;
+  let status = 'not_started';
+  if (hasAttempt) {
+    if (r.submitted_at != null) status = 'submitted';
+    else if (now >= Number(r.started_at) + EXAM_DURATION_MS) status = 'expired';
+    else status = 'in_progress';
+  }
+  const startedAt = hasAttempt ? Number(r.started_at) : null;
+  const deadlineAt = hasAttempt ? startedAt + EXAM_DURATION_MS : null;
+  const remainingMs = status === 'in_progress' ? Math.max(0, deadlineAt - now) : 0;
+  const result = parseAttemptResult(r);
+  const groups = canonicalPracticalGroups(result && result.groups);
+  const groupScores = {};
+  groups.forEach((g) => { groupScores[g.id] = g.score; });
+  return {
+    name: r.name,
+    studentId: r.student_id || '',
+    className: r.class_name || '',
+    status,
+    startedAt,
+    deadlineAt,
+    remainingMs,
+    submittedAt: r.submitted_at != null ? Number(r.submitted_at) : null,
+    submitReason: r.submit_reason || null,
+    score: r.score != null && Number.isFinite(Number(r.score)) ? Number(r.score) : null,
+    maxScore: PRACTICAL_MAX_SCORE,
+    groups,
+    groupScores,
+    teacherRemark: r.teacher_remark || '',
+    teacherModifiedAt: r.teacher_modified_at != null ? Number(r.teacher_modified_at) : null,
+    teacherAdjusted: r.teacher_modified_at != null
+  };
+}
+function getAttemptListRows(step, cls) {
+  const now = Date.now();
+  return db.listLabExamAttempts(step, cls).map((r) => buildAttemptListRow(r, now));
+}
+
+// 学生/教师查看 attempt 详情；学生仅看自己，教师需传 student
+router.get('/exam-attempt', requireAuth, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const step = String(req.query.step || '');
+  if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
+  const now = Date.now();
+  if (req.session.role === 'teacher') {
+    const student = String(req.query.student || '').trim();
+    if (!student) return res.status(400).json({ ok: false, error: '缺少 student' });
+    const stu = db.findStudent(student);
+    if (!stu) return res.status(404).json({ ok: false, error: '学生不存在' });
+    let row = db.getLabExamAttempt(student, step);
+    row = maybeMarkExpired(row, now);
+    res.json({
+      ok: true,
+      data: buildAttemptData(row, now, {
+        name: stu.name,
+        studentId: stu.student_id || '',
+        className: stu.class_name || ''
+      })
+    });
+    return;
+  }
+  if (req.session.role === 'student' &&
+      Object.prototype.hasOwnProperty.call(req.query, 'student')) {
+    return res.status(403).json({ ok: false, error: '仅教师可查看其他学生考试结果' });
+  }
+  const student = requirePracticalStudentAccess(req, res);
+  if (!student) return;
+  let row = db.getLabExamAttempt(student.name, step);
+  row = maybeMarkExpired(row, now);
+  res.json({ ok: true, data: buildAttemptData(row, now) });
+});
+
+router.post('/exam-attempt/start', requireAuth, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.session.role !== 'student') return res.status(403).json({ ok: false, error: '仅学生可参加考试' });
+  const body = req.body || {};
+  const step = String(body.step || '');
+  if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
+  const student = requirePracticalStudentAccess(req, res);
+  if (!student) return;
+  const now = Date.now();
+  const before = db.getLabExamAttempt(student.name, step);
+  let row = db.startLabExamAttempt(student.name, step, now);
+  row = maybeMarkExpired(row, now);
+  if (!before && row && row.submitted_at == null) {
+    db.addLabExamAttemptLog(student.name, step, 'start', student.name, { startedAt: row.started_at });
+  }
+  res.json({ ok: true, data: buildAttemptData(row, now) });
+});
+
+router.post('/exam-attempt/submit', requireAuth, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (req.session.role !== 'student') return res.status(403).json({ ok: false, error: '仅学生可参加考试' });
+  const body = req.body || {};
+  const step = String(body.step || '');
+  if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
+  const student = requirePracticalStudentAccess(req, res);
+  if (!student) return;
+  const now = Date.now();
+  const row = db.getLabExamAttempt(student.name, step);
+  if (!row) return res.status(409).json({ ok: false, error: '尚未开始考试' });
+  if (row.submitted_at != null) {
+    return res.status(409).json({ ok: false, error: '本场考试已交卷，不能重复提交' });
+  }
+  const deadline = Number(row.started_at) + EXAM_DURATION_MS;
+  if (now > deadline + EXAM_SUBMIT_GRACE_MS) {
+    maybeMarkExpired(row, now);
+    return res.status(409).json({ ok: false, error: '考试时间已结束，已自动交卷' });
+  }
+  const reason = body.reason === undefined ? 'manual' : body.reason;
+  if (reason !== 'manual' && reason !== 'timeout') {
+    return res.status(400).json({ ok: false, error: 'reason 仅支持 manual 或 timeout' });
+  }
+  const gv = validatePracticalSubmitGroups(body.groups);
+  if (gv.error) return res.status(400).json({ ok: false, error: gv.error });
+  let score = gv.autoScore;
+  if (body.score !== undefined && body.score !== null) {
+    if (typeof body.score !== 'number' || !Number.isFinite(body.score) ||
+        body.score < 0 || body.score > PRACTICAL_MAX_SCORE) {
+      return res.status(400).json({ ok: false, error: 'score 需为 0–50 的数字' });
+    }
+    score = body.score;
+  }
+  const iv = validatePracticalItems(body.items);
+  if (iv.error) return res.status(400).json({ ok: false, error: iv.error });
+  const resultObj = {
+    groups: gv.groups,
+    items: iv.items,
+    score,
+    autoScore: gv.autoScore,
+    submitReason: reason
+  };
+  if (body.elapsedMs !== undefined && body.elapsedMs !== null) {
+    const em = Number(body.elapsedMs);
+    if (Number.isFinite(em) && em >= 0) resultObj.elapsedMs = Math.min(em, 24 * 3600 * 1000);
+  }
+  const updated = db.submitLabExamAttempt(student.name, step, {
+    submittedAt: now,
+    submitReason: reason,
+    score,
+    resultJson: JSON.stringify(resultObj)
+  });
+  if (!updated || updated.submitted_at == null) {
+    return res.status(409).json({ ok: false, error: '本场考试已交卷，不能重复提交' });
+  }
+  db.addLabExamAttemptLog(student.name, step, 'submit', student.name, { score, reason });
+  res.json({ ok: true, data: buildAttemptData(updated, now) });
+});
+
+// 教师：成绩列表（全部学生 LEFT JOIN attempts）
+router.get('/exam-attempts', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const step = String(req.query.step || '');
+  if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
+  const cls = practicalClassFilter(req.query.class);
+  res.json({ ok: true, data: getAttemptListRows(step, cls) });
+});
+
+// 教师：修改成绩/备注（仅 submitted/expired 可改）
+router.put('/exam-attempt/score', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const body = req.body || {};
+  const step = String(body.step || '');
+  if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
+  const student = String(body.student || '').trim();
+  if (!student) return res.status(400).json({ ok: false, error: '缺少 student' });
+  const stu = db.findStudent(student);
+  if (!stu) return res.status(404).json({ ok: false, error: '学生不存在' });
+  const row = db.getLabExamAttempt(student, step);
+  if (!row) return res.status(409).json({ ok: false, error: '该学生尚未开始考试，不能修改成绩' });
+  const now = Date.now();
+  const status = attemptStatusOf(row, now);
+  if (status !== 'submitted' && status !== 'expired') {
+    return res.status(409).json({ ok: false, error: '考试进行中，不能修改成绩' });
+  }
+  const gv = validateTeacherScoreGroups(body.groups);
+  if (gv.error) return res.status(400).json({ ok: false, error: gv.error });
+  let remark = row.teacher_remark || '';
+  if (body.remark !== undefined) {
+    if (typeof body.remark !== 'string') return res.status(400).json({ ok: false, error: 'remark 必须为字符串' });
+    remark = body.remark.trim();
+    if (remark.length > 1000) return res.status(400).json({ ok: false, error: 'remark 最多 1000 个字符' });
+  }
+  const prevResult = parseAttemptResult(row) || {};
+  const resultObj = Object.assign({}, prevResult, {
+    groups: gv.groups,
+    items: Array.isArray(prevResult.items) ? prevResult.items : [],
+    score: gv.total
+  });
+  if (resultObj.autoScore == null) resultObj.autoScore = gv.total;
+  if (!resultObj.submitReason) {
+    resultObj.submitReason = row.submit_reason || (status === 'expired' ? 'timeout' : 'manual');
+  }
+  const updated = db.updateLabExamAttemptScore(student, step, {
+    score: gv.total,
+    resultJson: JSON.stringify(resultObj),
+    remark,
+    teacherModifiedAt: now
+  });
+  db.addLabExamAttemptLog(student, step, 'modify', 'teacher', { score: gv.total, remark });
+  res.json({
+    ok: true,
+    data: buildAttemptData(updated, now, {
+      name: stu.name,
+      studentId: stu.student_id || '',
+      className: stu.class_name || ''
+    })
+  });
+});
+
+// 教师：重置考试（删除 attempt，允许重新开始）
+router.post('/exam-attempt/reset', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const body = req.body || {};
+  const step = String(body.step || '');
+  if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
+  const student = String(body.student || '').trim();
+  if (!student) return res.status(400).json({ ok: false, error: '缺少 student' });
+  const stu = db.findStudent(student);
+  if (!stu) return res.status(404).json({ ok: false, error: '学生不存在' });
+  const hadAttempt = db.resetLabExamAttempt(student, step);
+  db.addLabExamAttemptLog(student, step, 'reset', 'teacher', { hadAttempt: !!hadAttempt });
+  res.json({ ok: true, data: { step, student, hadAttempt: !!hadAttempt } });
+});
+
+// 教师：导出期末实操成绩 CSV
+router.get('/exam-attempts.csv', requireAuth, requireTeacher, progressLimiter, (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const step = String(req.query.step || '');
+  if (step !== PRACTICAL_STEP) return res.status(400).json({ ok: false, error: '仅支持 final-exam-practical' });
+  const cls = practicalClassFilter(req.query.class);
+  const rows = getAttemptListRows(step, cls);
+  const statusText = { not_started: '未开始', in_progress: '考试中', submitted: '已交卷', expired: '已超时' };
+  const head = ['姓名', '学号', '班级', '状态', '开考时间', '交卷时间', '用时（分钟）', '总分（满分50）',
+    '网络连通（3）', '远程登录（5）', '看板容器（12）', '看板页面（10）', '防火墙规则（12）', 'SSH加固（8）',
+    '提交方式', '教师调整', '备注'];
+  const lines = [head.map(csvEsc).join(',')];
+  rows.forEach((r) => {
+    const submitted = r.status === 'submitted' && r.submittedAt != null && r.startedAt != null;
+    const duration = submitted ? ((r.submittedAt - r.startedAt) / 60000).toFixed(1) : '';
+    const submitMethod = r.status === 'submitted'
+      ? (r.submitReason === 'timeout' ? '超时自动交卷' : '手动交卷')
+      : '';
+    const hasResult = r.groups && r.groups.some((g) => g.score != null);
+    const groupScores = hasResult ? r.groups.map((g) => (g.score == null ? '' : g.score)) : r.groups.map(() => '');
+    const scoreText = r.score == null ? '' : r.score;
+    const row = [
+      r.name, r.studentId || '', r.className || '', statusText[r.status] || r.status,
+      r.startedAt ? formatExamTime(r.startedAt) : '',
+      r.submittedAt ? formatExamTime(r.submittedAt) : '',
+      duration, scoreText
+    ].concat(groupScores).concat([
+      submitMethod,
+      r.teacherModifiedAt ? '是' : '',
+      r.teacherRemark || ''
+    ]);
+    lines.push(row.map(csvEsc).join(','));
+  });
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  sendExamCsv(res, lines, 'final-exam-practical-' + stamp + '.csv');
 });
 
 router.get('/progress', requireAuth, progressLimiter, (req, res) => {
@@ -672,42 +1126,46 @@ router.put('/progress', requireAuth, progressLimiter, (req, res) => {
   const stu = db.findStudent(req.session.name);
   const studentInfo = {
     name: stu ? stu.name : req.session.name,
-    studentId: stu && stu.student_id ? String(stu.student_id) : ''
+    studentId: stu && stu.student_id ? String(stu.student_id) : '',
+    className: stu && stu.class_name ? String(stu.class_name) : ''
   };
   const examAllowed = isExamAccessAllowed(accessCfg, studentInfo);
+  const blocked = new Set();
   if (!examAllowed) {
-    // 只拦截配置 steps 中存在的步骤（默认仅期末 A/B 两卷），不要误伤综合项目一/二
-    const blocked = new Set(
-      (accessCfg.steps || []).filter((id) => labCfg.ids && labCfg.ids.has(String(id)))
-    );
-    if (blocked.size) {
-      const filterMap = (obj) => {
-        if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { out: obj, dropped: 0 };
-        const out = {};
-        let dropped = 0;
-        Object.keys(obj).forEach((k) => {
-          if (blocked.has(String(k))) { filteredSteps.add(String(k)); dropped += 1; return; }
-          out[k] = obj[k];
-        });
-        return { out, dropped };
-      };
-      const clone = Object.assign({}, body);
-      if (body.done && typeof body.done === 'object' && !Array.isArray(body.done)) clone.done = filterMap(body.done).out;
-      if (body.doneAt && typeof body.doneAt === 'object' && !Array.isArray(body.doneAt)) clone.doneAt = filterMap(body.doneAt).out;
-      if (body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta)) {
-        const m = Object.assign({}, body.meta);
-        ['scores', 'hintsUsed', 'assessMs', 'assessItems', 'hints', 'assessTouch'].forEach((key) => {
-          if (body.meta[key] && typeof body.meta[key] === 'object' && !Array.isArray(body.meta[key])) {
-            const r = filterMap(body.meta[key]);
-            // 只含被过滤的考试键时不要用空对象覆盖已有普通步骤 meta
-            if (r.dropped && !Object.keys(r.out).length) delete m[key];
-            else m[key] = r.out;
-          }
-        });
-        clone.meta = m;
-      }
-      body = clone;
+    // 只拦截配置 steps 中存在的步骤（默认期末 A/B 两卷 + 独立实操），不要误伤综合项目一/二
+    (accessCfg.steps || []).forEach((id) => {
+      if (labCfg.ids && labCfg.ids.has(String(id))) blocked.add(String(id));
+    });
+  }
+  // 独立实操考试只能走 /exam-attempt 流程，普通进度一律过滤该步骤
+  blocked.add(PRACTICAL_STEP);
+  if (blocked.size) {
+    const filterMap = (obj) => {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return { out: obj, dropped: 0 };
+      const out = {};
+      let dropped = 0;
+      Object.keys(obj).forEach((k) => {
+        if (blocked.has(String(k))) { filteredSteps.add(String(k)); dropped += 1; return; }
+        out[k] = obj[k];
+      });
+      return { out, dropped };
+    };
+    const clone = Object.assign({}, body);
+    if (body.done && typeof body.done === 'object' && !Array.isArray(body.done)) clone.done = filterMap(body.done).out;
+    if (body.doneAt && typeof body.doneAt === 'object' && !Array.isArray(body.doneAt)) clone.doneAt = filterMap(body.doneAt).out;
+    if (body.meta && typeof body.meta === 'object' && !Array.isArray(body.meta)) {
+      const m = Object.assign({}, body.meta);
+      ['scores', 'hintsUsed', 'assessMs', 'assessItems', 'hints', 'assessTouch'].forEach((key) => {
+        if (body.meta[key] && typeof body.meta[key] === 'object' && !Array.isArray(body.meta[key])) {
+          const r = filterMap(body.meta[key]);
+          // 只含被过滤的考试键时不要用空对象覆盖已有普通步骤 meta
+          if (r.dropped && !Object.keys(r.out).length) delete m[key];
+          else m[key] = r.out;
+        }
+      });
+      clone.meta = m;
     }
+    body = clone;
   }
 
   // 只认服务端配置里的步骤 id；分母也用服务端步数，不信客户端 total

@@ -1,9 +1,12 @@
 {
   "version": 1,
   "examAccess": {
+    "open": false,
     "requireLogin": true,
+    "allowedClasses": ["工网25C1"],
     "allowedStudents": ["张三", "徐雯"],
-    "allowedStudentIds": ["2025001", "2523161106"]
+    "allowedStudentIds": ["2025001", "2523161106"],
+    "steps": ["final-exam-lab", "final-exam-lab-b", "final-exam-practical"]
   },
   "steps": [
     {
@@ -27,6 +30,12 @@
         { "id": "exam_ssh", "label": "已登录本地服务器", "weight": 20 },
         { "id": "exam_backup", "label": "备份已上传云端", "weight": 20 }
       ]
+    },
+    {
+      "id": "final-exam-practical",
+      "category": "exam",
+      "title": "期末实操考试（独立入口）",
+      "chapter": "期末考试"
     },
     {
       "id": "normal-step",

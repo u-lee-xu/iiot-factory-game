@@ -247,6 +247,29 @@ async function init() {
     config_json TEXT NOT NULL DEFAULT '{}',
     updated_at TEXT DEFAULT (datetime('now','localtime'))
   )`);
+  // 独立期末实操考试：每题每生仅一次 attempt（服务端 90 分钟计时/防重考）
+  db.exec(`CREATE TABLE IF NOT EXISTS lab_exam_attempts (
+    student TEXT NOT NULL,
+    step TEXT NOT NULL,
+    started_at INTEGER NOT NULL,
+    submitted_at INTEGER,
+    submit_reason TEXT,
+    score REAL,
+    result_json TEXT,
+    teacher_remark TEXT,
+    teacher_modified_at INTEGER,
+    updated_at INTEGER,
+    PRIMARY KEY (student, step)
+  )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS lab_exam_attempt_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student TEXT NOT NULL,
+    step TEXT NOT NULL,
+    action TEXT NOT NULL,
+    actor TEXT,
+    detail_json TEXT,
+    created_at INTEGER NOT NULL
+  )`);
   // 学生问卷（v2）：同一学生/匿名号 + 版本只保留一行，重填覆盖并累加提交次数
   db.exec(`CREATE TABLE IF NOT EXISTS survey_v2 (
     student TEXT NOT NULL,
@@ -1177,6 +1200,93 @@ function setLabExamAccess(config) {
   return getLabExamAccess();
 }
 
+// ===== 独立期末实操考试 attempt（每生每步唯一，服务端计时/交卷） =====
+function getLabExamAttempt(student, step) {
+  return queryOne('SELECT * FROM lab_exam_attempts WHERE student = ? AND step = ?', [student, step]);
+}
+
+function startLabExamAttempt(student, step, now) {
+  const existing = getLabExamAttempt(student, step);
+  if (existing) return existing;
+  const ts = Number(now) || Date.now();
+  try {
+    exec(`INSERT INTO lab_exam_attempts (student, step, started_at, updated_at)
+          VALUES (?, ?, ?, ?)`, [student, step, ts, ts]);
+    save();
+  } catch (e) {
+    // 唯一键兜底：并发开考只保留第一条 started_at
+  }
+  return getLabExamAttempt(student, step);
+}
+
+function submitLabExamAttempt(student, step, data) {
+  const d = data || {};
+  const ts = Number(d.submittedAt) || Date.now();
+  exec(`UPDATE lab_exam_attempts
+        SET submitted_at = ?, submit_reason = ?, score = ?, result_json = ?, updated_at = ?
+        WHERE student = ? AND step = ? AND submitted_at IS NULL`,
+    [ts, d.submitReason || 'manual', d.score, d.resultJson || '{}', ts, student, step]);
+  save();
+  return getLabExamAttempt(student, step);
+}
+
+function markLabExamAttemptExpired(student, step, now) {
+  const ts = Number(now) || Date.now();
+  exec(`UPDATE lab_exam_attempts
+        SET submit_reason = 'timeout', updated_at = ?
+        WHERE student = ? AND step = ? AND submitted_at IS NULL
+          AND (submit_reason IS NULL OR submit_reason <> 'timeout')`,
+    [ts, student, step]);
+  save();
+  return getLabExamAttempt(student, step);
+}
+
+function updateLabExamAttemptScore(student, step, data) {
+  const d = data || {};
+  const ts = Number(d.teacherModifiedAt) || Date.now();
+  exec(`UPDATE lab_exam_attempts
+        SET score = ?, result_json = ?, teacher_remark = ?, teacher_modified_at = ?, updated_at = ?
+        WHERE student = ? AND step = ?`,
+    [d.score, d.resultJson || '{}', d.remark || '', ts, ts, student, step]);
+  save();
+  return getLabExamAttempt(student, step);
+}
+
+function resetLabExamAttempt(student, step) {
+  const existing = getLabExamAttempt(student, step);
+  if (!existing) return false;
+  exec('DELETE FROM lab_exam_attempts WHERE student = ? AND step = ?', [student, step]);
+  save();
+  return true;
+}
+
+function listLabExamAttempts(step, className) {
+  let sql = `SELECT s.name, s.student_id, s.class_name,
+                    a.started_at, a.submitted_at, a.submit_reason, a.score, a.result_json,
+                    a.teacher_remark, a.teacher_modified_at, a.updated_at
+             FROM students s
+             LEFT JOIN lab_exam_attempts a ON a.student = s.name AND a.step = ?`;
+  const params = [step];
+  if (className !== undefined && className !== null) {
+    if (String(className) === '') {
+      sql += " WHERE COALESCE(s.class_name, '') = ''";
+    } else {
+      sql += ' WHERE s.class_name = ?';
+      params.push(String(className));
+    }
+  }
+  sql += ' ORDER BY s.class_name, s.student_id, s.name';
+  return queryAll(sql, params);
+}
+
+function addLabExamAttemptLog(student, step, action, actor, detail) {
+  exec(`INSERT INTO lab_exam_attempt_log (student, step, action, actor, detail_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)`,
+    [student, step, action || '', actor || '', JSON.stringify(detail || {}), Date.now()]);
+  save();
+  return true;
+}
+
 function listLabProgress(lab) {
   lab = lab || 'all';
   return queryAll(`SELECT s.name, s.student_id, s.class_name, p.done_count, p.total, p.started_at, p.updated_at, p.done_json, p.meta_json
@@ -1341,6 +1451,10 @@ module.exports = {
   getLabProject, saveLabProject,
   // 期末实操考试开放控制
   getLabExamAccess, setLabExamAccess,
+  // 独立期末实操考试 attempt
+  getLabExamAttempt, startLabExamAttempt, submitLabExamAttempt,
+  markLabExamAttemptExpired, updateLabExamAttemptScore, resetLabExamAttempt,
+  listLabExamAttempts, addLabExamAttemptLog,
   // 学生问卷
   getSurvey, saveSurvey, listSurveys, resetSurvey,
   // 教材站页面浏览
