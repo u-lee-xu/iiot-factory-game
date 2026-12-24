@@ -159,12 +159,15 @@ async function upsertStudentItems(items, results) {
   }
 }
 
-// 批量添加：兼容旧 names，也支持 students:[{name,studentId,className}]
+// 批量添加：兼容旧 names、students:[{name,studentId,className}] 及单条顶层 {name,studentId,className}
 router.post('/students', async (req, res) => {
   const body = req.body || {};
   let items = null;
   if (Array.isArray(body.students)) items = body.students;
   else if (Array.isArray(body.names)) items = body.names.map((name) => ({ name }));
+  else if (typeof body.name === 'string' && body.name.trim()) {
+    items = [{ name: body.name, studentId: body.studentId, className: body.className }];
+  }
   if (!items || !items.length) {
     return res.status(400).json({ ok: false, error: '请提供学生姓名列表' });
   }

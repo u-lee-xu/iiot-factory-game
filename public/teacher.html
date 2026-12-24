@@ -209,6 +209,17 @@ tbody tr:last-child td { border-bottom: none; }
   .result-sheet th,.result-sheet td{padding:5px 8px}
   .result-section-title{font-size:12px;font-weight:600;color:#1e3a5f;margin:10px 0 4px}
   .import-pre{background:#f8fafc;border:1px solid var(--line);padding:8px 10px;font-size:12px;color:#374151;overflow:auto;border-radius:4px}
+  .student-add-grid{display:grid;grid-template-columns:minmax(140px,1.1fr) minmax(150px,1.2fr) minmax(150px,1.2fr) auto;gap:8px;align-items:end}
+  .student-add-grid .btn{height:30px;white-space:nowrap}
+  .student-import-help{font-size:12px;color:#475569;line-height:1.55;background:#f8fafc;border:1px solid var(--line-soft);border-radius:4px;padding:8px 10px;margin-bottom:10px}
+  .student-import-help ul{margin:4px 0 0 18px;padding:0}
+  .student-import-help li{margin:2px 0}
+  .import-toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .import-file-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#374151}
+  .import-file-label input[type=file]{max-width:220px;font-size:11px}
+  .import-result{font-size:12px;color:#475569;margin-top:8px;line-height:1.5}
+  .import-errors{margin-top:4px;padding:6px 8px;border:1px solid #fecaca;background:#fef2f2;color:#991b1b;border-radius:4px;font-size:11px;line-height:1.55;max-height:120px;overflow:auto}
+  @media (max-width:760px){.student-add-grid{grid-template-columns:1fr 1fr}.student-add-grid .btn{grid-column:1/-1}}
   @media print {
     body * { visibility: hidden !important; }
     #examResultModal, #examResultModal .modal-box, #examResultModal .modal-box * { visibility: visible !important; }
@@ -259,9 +270,22 @@ tbody tr:last-child td { border-bottom: none; }
       <button class="btn" onclick="exportAudit()">导出登录审计</button>
       <button class="btn" onclick="openImportModal()">CSV 批量导入</button>
     </h2>
-    <div class="batch-add">
-      <input id="namesInput" type="text" placeholder="输入姓名，用逗号/换行/空格分隔（初始密码 123456）" onkeydown="if(event.key==='Enter')addStudents()">
-      <button class="btn primary" onclick="addStudents()">批量添加</button>
+    <div class="student-add-grid">
+      <label class="form-label">姓名（必填）
+        <input id="addName" class="text-input" type="text" placeholder="学生姓名" maxlength="20" onkeydown="if(event.key==='Enter')addStudentSingle()">
+      </label>
+      <label class="form-label">学号（可选，6–20 位数字）
+        <input id="addStudentId" class="text-input" type="text" placeholder="例如：2025001" maxlength="20" onkeydown="if(event.key==='Enter')addStudentSingle()">
+      </label>
+      <label class="form-label">班级（可选，如 工网25C1）
+        <input id="addClassName" class="text-input" type="text" placeholder="例如：工网25C1" maxlength="32" onkeydown="if(event.key==='Enter')addStudentSingle()">
+      </label>
+      <button class="btn primary" id="btnAddStudent" onclick="addStudentSingle()">添加学生</button>
+    </div>
+    <div class="field-hint" style="margin-top:5px">单条添加可填写学号/班级；初始密码 123456。需要一次填多名学生及学号/班级时，请使用 CSV 批量导入。</div>
+    <div class="batch-add" style="margin-top:8px">
+      <input id="namesInput" type="text" placeholder="批量添加姓名，用逗号/换行/空格分隔（仅姓名）" onkeydown="if(event.key==='Enter')addStudents()">
+      <button class="btn" onclick="addStudents()">批量添加姓名</button>
     </div>
     <div id="batchResult" class="hint-text" style="margin-top:6px;min-height:16px"></div>
   </section>
@@ -414,15 +438,30 @@ tbody tr:last-child td { border-bottom: none; }
 
 <!-- 导入模态框 -->
 <div class="modal-overlay" id="importModal">
-  <div class="modal-box">
+  <div class="modal-box" style="max-width:760px">
     <h3>CSV 批量导入学生</h3>
-    <p class="section-desc" style="margin-bottom:10px">格式：第一行为表头，至少包含“姓名/name”，可选“学号/班级”。示例：</p>
-    <pre class="import-pre">姓名,学号,班级
-柏亚伟,2523052101,机电25D1
-张三,,</pre>
-    <textarea id="csvInput" placeholder="粘贴 CSV 内容..."></textarea>
+    <div class="student-import-help">
+      <b>文件格式说明：</b>
+      <ul>
+        <li>CSV UTF-8（可带 BOM），第一行表头必须包含 <code>姓名</code>（兼容 <code>name</code>），可选列 <code>学号</code>（6–20 位数字）、<code>班级</code>；列顺序不限，支持 <code>姓名,学号,班级</code> 三列或旧的两列/仅姓名。</li>
+        <li>每行一名学生；字符串含逗号/引号时按 CSV 规则用双引号包裹；空行忽略；同名有学号/班级则更新，只姓名已存在视为已存在。</li>
+        <li>姓名最多 20 字，班级最多 32 字，姓名/班级不能以 = + - @ 等公式字符开头。</li>
+      </ul>
+      <div style="margin-top:6px">示例内容：</div>
+      <pre class="import-pre" style="margin-top:4px">姓名,学号,班级
+张三,2025001,工网25C1
+李四,,工网25C1</pre>
+    </div>
+    <div class="import-toolbar">
+      <button class="btn secondary" onclick="downloadImportTemplate()">下载 CSV 模板</button>
+      <label class="import-file-label">选择 CSV 文件自动读入：
+        <input type="file" id="csvFileInput" accept=".csv,.txt,text/csv,text/plain" onchange="loadImportFile(this)">
+      </label>
+    </div>
+    <textarea id="csvInput" placeholder="选择 CSV 文件自动读入，或在此粘贴 CSV 内容（UTF-8，第一行为表头）..." style="min-height:160px"></textarea>
+    <div id="importResult" class="import-result"></div>
     <div class="modal-actions">
-      <button class="btn" onclick="closeImportModal()">取消</button>
+      <button class="btn" onclick="closeImportModal()">关闭</button>
       <button class="btn primary" onclick="submitImport()">导入</button>
     </div>
   </div>
@@ -690,6 +729,59 @@ function renderTable() {
 
 function openDetail(nameEnc){ location.href='/student_detail.html?name='+nameEnc; }
 
+function studentOpSummary(data) {
+  const parts = [];
+  if (data.added && data.added.length) parts.push('新增 ' + data.added.length + ' 人' + (data.added.length <= 5 ? '：' + data.added.join('、') : ''));
+  if (data.updated && data.updated.length) parts.push('更新 ' + data.updated.length + ' 人' + (data.updated.length <= 5 ? '：' + data.updated.join('、') : ''));
+  if (data.exists && data.exists.length) parts.push('已存在 ' + data.exists.length + ' 人' + (data.exists.length <= 5 ? '：' + data.exists.join('、') : ''));
+  if (data.errors && data.errors.length) parts.push('错误 ' + data.errors.length + ' 个');
+  const errors = Array.isArray(data.errors) ? data.errors : [];
+  return { text: parts.join(' | ') || '操作完成', errors };
+}
+function showStudentOpResult(data, targetId) {
+  const el = $(targetId);
+  if (!el) return studentOpSummary(data);
+  const { text, errors } = studentOpSummary(data);
+  if (!errors.length) {
+    el.style.color = '#475569';
+    el.textContent = text;
+  } else {
+    el.style.color = '#991b1b';
+    el.innerHTML = esc(text) + '<div class="import-errors">' +
+      errors.slice(0, 10).map((e) => '<div>' + esc(e) + '</div>').join('') +
+      (errors.length > 10 ? '<div>… 另有 ' + (errors.length - 10) + ' 条错误</div>' : '') + '</div>';
+  }
+  return { text, errors };
+}
+async function addStudentSingle() {
+  const name = $('addName').value.trim();
+  if (!name) { showToast('请输入学生姓名', 'error'); $('addName').focus(); return; }
+  const studentId = $('addStudentId').value.trim();
+  const className = $('addClassName').value.trim();
+  const btn = $('btnAddStudent');
+  if (btn) btn.disabled = true;
+  try {
+    const data = await api('/teacher/students', {
+      method: 'POST',
+      body: JSON.stringify({ students: [{ name, studentId, className }] })
+    });
+    if (!data) return;
+    const summary = showStudentOpResult(data, 'batchResult');
+    const hasErr = summary.errors.length > 0;
+    if (!hasErr && data.added && data.added.length) {
+      $('addName').value = '';
+      $('addStudentId').value = '';
+      $('addClassName').value = '';
+    }
+    showToast(hasErr ? (summary.errors[0] || '添加失败')
+      : (data.updated && data.updated.length ? '已更新学生信息' : (data.exists && data.exists.length ? '学生已存在' : '添加成功')),
+      hasErr ? 'error' : 'success');
+    loadStudents();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function addStudents(){
   const raw=$('namesInput').value.trim();
   if(!raw){ showToast('请输入学生姓名','error'); return; }
@@ -698,13 +790,9 @@ async function addStudents(){
   const data=await api('/teacher/students',{method:'POST', body:JSON.stringify({names})});
   if(!data) return;
   $('namesInput').value='';
-  const parts=[];
-  if(data.added&&data.added.length) parts.push('新增 '+data.added.length+' 人：'+data.added.join('、'));
-  if(data.updated&&data.updated.length) parts.push('更新 '+data.updated.length+' 人');
-  if(data.exists&&data.exists.length) parts.push('已存在 '+data.exists.length+' 人');
-  if(data.errors&&data.errors.length) parts.push('错误 '+data.errors.length+' 个');
-  $('batchResult').textContent=parts.join(' | ');
-  showToast('添加完成','success');
+  const summary = showStudentOpResult(data, 'batchResult');
+  const hasErr = summary.errors.length > 0;
+  showToast(hasErr ? (summary.errors[0] || '部分添加失败') : '添加完成', hasErr ? 'error' : 'success');
   loadStudents();
 }
 
@@ -739,20 +827,56 @@ async function loadStudents(){
 }
 
 // ===== CSV 导入 =====
-function openImportModal(){ $('importModal').classList.add('show'); }
-function closeImportModal(){ $('importModal').classList.remove('show'); $('csvInput').value=''; }
+function openImportModal(){
+  $('importModal').classList.add('show');
+  const r = $('importResult'); if (r) { r.textContent = ''; r.style.color = '#475569'; }
+}
+function closeImportModal(){
+  $('importModal').classList.remove('show');
+  $('csvInput').value='';
+  const r = $('importResult'); if (r) { r.textContent = ''; r.style.color = '#475569'; }
+  const f = $('csvFileInput'); if (f) f.value = '';
+}
+function downloadImportTemplate(){
+  const csv = '\uFEFF姓名,学号,班级\r\n张三,2025001,工网25C1\r\n李四,,工网25C1\r\n';
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '学生导入模板.csv';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(function () { a.remove(); URL.revokeObjectURL(url); }, 1500);
+}
+function loadImportFile(input){
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  if (file.size > 1024 * 1024) {
+    showToast('CSV 文件过大（最多 1MB）', 'error');
+    input.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = function () {
+    $('csvInput').value = String(reader.result || '');
+    const r = $('importResult'); if (r) { r.textContent = ''; r.style.color = '#475569'; }
+    showToast('已读取文件：' + file.name, 'success');
+  };
+  reader.onerror = function () {
+    showToast('读取文件失败，请确认文件为 UTF-8 编码的 CSV 文本', 'error');
+  };
+  reader.readAsText(file, 'UTF-8');
+  input.value = '';
+}
 async function submitImport(){
   const csv = $('csvInput').value.trim();
-  if(!csv){ showToast('请粘贴 CSV 内容','error'); return; }
+  if(!csv){ showToast('请粘贴 CSV 内容或选择 CSV 文件','error'); return; }
   const data = await api('/teacher/students/import', {method:'POST', body:JSON.stringify({csv})});
   if(!data) return;
-  closeImportModal();
-  const parts=[];
-  if(data.added&&data.added.length) parts.push('新增 '+data.added.length+' 人');
-  if(data.updated&&data.updated.length) parts.push('更新 '+data.updated.length+' 人');
-  if(data.exists&&data.exists.length) parts.push('已存在 '+data.exists.length+' 人');
-  if(data.errors&&data.errors.length) parts.push('错误 '+data.errors.length+' 个');
-  showToast(parts.join(' | '), data.errors?.length ? 'error' : 'success');
+  const summary = showStudentOpResult(data, 'importResult');
+  const hasErr = summary.errors.length > 0;
+  showToast(hasErr ? (summary.text + '；' + (summary.errors[0] || '')) : summary.text,
+    hasErr ? 'error' : 'success');
   loadStudents();
 }
 
