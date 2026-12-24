@@ -354,10 +354,10 @@ def main():
         # ===== 7. super/admin attempt 放行 + 单次/超时规则 =====
         code, j = call("GET", "/api/lab/exam-attempt?step=" + STEP, token=tokens["普通生"])
         check("普通学生未开放 attempt → 403",
-              code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放班级', (code, j))
+              code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放范围', (code, j))
         code, j = call("POST", "/api/lab/exam-attempt/start", {"step": STEP}, tokens["普通生"])
         check("普通学生未开放 start → 403",
-              code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放班级', (code, j))
+              code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放范围', (code, j))
 
         code, j = call("POST", "/api/lab/exam-attempt/start", {"step": STEP}, tokens["超级生"])
         d = j.get("data") or {}

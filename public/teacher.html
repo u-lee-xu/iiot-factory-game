@@ -343,22 +343,24 @@ tbody tr:last-child td { border-bottom: none; }
         <span id="examAccessUpdated" class="hint-text"></span>
       </div>
       <div class="form-grid" style="margin-top:10px">
-        <label class="form-label">开放班级（逗号/换行/顿号分隔）
+        <label class="form-label">开放班级（整班开放用；逗号/换行/顿号分隔）
           <textarea class="textarea-input" id="examAccessClasses" rows="3" placeholder="工网25C1（工网应用25C1班）"></textarea>
-          <span class="field-hint">默认 工网25C1（工网应用25C1班）；留空则仅按姓名/学号白名单或登录要求判定。</span>
+          <span class="field-hint">仅在姓名/学号白名单均留空时生效：命中班级的学生都可参加；默认 工网25C1（工网应用25C1班）。</span>
         </label>
-        <label class="form-label">姓名白名单（次要，逗号/换行分隔）
+        <label class="form-label">姓名白名单（优先；逗号/换行分隔）
           <textarea class="textarea-input" id="examAccessStudents" rows="3" placeholder="张三&#10;徐雯"></textarea>
+          <span class="field-hint">填写后仅名单内学生可参加，不再整班开放；与学号白名单任一命中即通过。</span>
         </label>
-        <label class="form-label">学号白名单（次要，逗号/换行分隔）
+        <label class="form-label">学号白名单（优先；逗号/换行分隔）
           <textarea class="textarea-input" id="examAccessStudentIds" rows="3" placeholder="2025001&#10;2523161106"></textarea>
+          <span class="field-hint">填写后仅名单内学生可参加；要与开放班级整班开放，请先清空姓名/学号白名单。</span>
         </label>
       </div>
       <div class="exam-access-foot">
         <label class="checkbox-label"><input type="checkbox" id="examAccessRequireLogin"> 必须登录后才能参加</label>
         <button class="btn primary" id="examAccessSaveBtn" onclick="saveExamAccessConfig()">保存设置</button>
       </div>
-      <div class="field-hint" style="margin-top:6px">说明：姓名、学号、班级任一命中即允许；开放班级与白名单均留空且勾选“必须登录”时，所有已登录学生可参加（未登录不可写入）。仅作用于期末 A/B 与独立实操考试，不影响综合项目一/二；保存后立即生效。</div>
+      <div class="field-hint" style="margin-top:6px">规则：姓名/学号白名单优先——填写后仅名单内学生可参加（开放班级不扩大范围）；白名单均留空时按开放班级整班放行；两者均留空且勾选“必须登录”时，所有已登录学生可参加（未登录不可写入）。仅作用于期末 A/B 与独立实操考试，不影响综合项目一/二；保存后立即生效。</div>
     </div>
     <div class="exam-attempt-toolbar">
       <span class="panel-title" style="margin:0">学生成绩列表</span>
@@ -1393,10 +1395,18 @@ async function loadExamAccessConfig() {
   const ids = (c.allowedStudentIds || []).join('、') || '（空）';
   const loginText = c.requireLogin !== false ? '必须登录' : '不要求登录';
   const srcText = c.overridden ? '后台覆盖配置' : '默认配置（all.json / 内置）';
+  const hasName = (c.allowedStudents || []).length > 0 || (c.allowedStudentIds || []).length > 0;
+  const hasClass = (c.allowedClasses || []).length > 0;
+  const scopeText = hasName
+    ? '仅姓名/学号白名单命中者（开放班级不扩大范围）'
+    : (hasClass
+      ? '整班开放：' + classes
+      : (c.requireLogin !== false ? '所有已登录学生' : '所有用户（不要求登录）'));
   status.innerHTML = '<b>当前状态：</b>' + openText +
     '　<b>登录要求：</b>' + loginText +
     '　<b>来源：</b>' + esc(srcText) +
-    '<div style="margin-top:4px">开放班级：' + esc(classes) +
+    '<div style="margin-top:4px">生效范围：' + esc(scopeText) +
+    '<br>开放班级：' + esc(classes) +
     '<br>姓名白名单：' + esc(names) +
     '<br>学号白名单：' + esc(ids) +
     '<br>生效步骤：' + esc((c.steps || []).join('、') || '（空）') + '</div>';

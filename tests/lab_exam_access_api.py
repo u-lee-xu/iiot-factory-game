@@ -311,30 +311,52 @@ def main():
               code == 200 and (j.get("data") or {}).get("source") == "default" and
               (j.get("data") or {}).get("open") is False, j)
 
-        # 3. 一键开放（局部 PUT open=true，保留班级/名单/steps）与白名单判定
+        # 3. 一键开放（局部 PUT open=true，保留班级/名单/steps）与白名单优先判定
         code, j = put_config(TEACHER, {"open": True})
         d = j.get("data") or {}
         check("PUT config open=true 局部更新成功",
               code == 200 and d.get("open") is True and d.get("source") == "override" and
               d.get("overridden") is True and bool(d.get("updatedAt")) and
               d.get("allowedClasses") == ["工网25C1"] and d.get("steps") == DEFAULT_STEPS, j)
-        for label, tok in [("张三", tokens[NAME_ZHANG]), ("徐雯", tokens[NAME_XU]),
-                           ("工网班级生", tokens[NAME_CLASS])]:
+        # 默认配置：姓名/学号白名单非空 → 仅张三/徐雯可参加，同班“工网班级生”不因开放班级被放行
+        for label, tok in [("张三", tokens[NAME_ZHANG]), ("徐雯", tokens[NAME_XU])]:
             code, j = get_access(tok)
             d = j.get("data") or {}
-            check("开放后 %s：allowed=true steps 含实操" % label,
+            check("开放后白名单 %s：allowed=true steps 含实操" % label,
                   code == 200 and d.get("open") is True and d.get("requireLogin") is True and
                   d.get("allowed") is True and d.get("steps") == DEFAULT_STEPS, j)
-        for label, tok in [("未登录", None), ("其他学生", tokens[NAME_OTHER])]:
+        for label, tok in [("未登录", None), ("同班非白名单工网班级生", tokens[NAME_CLASS]),
+                           ("其他学生", tokens[NAME_OTHER])]:
             code, j = get_access(tok)
             d = j.get("data") or {}
-            check("开放后 %s：allowed=false steps=[]" % label,
+            check("开放后 %s：allowed=false steps=[]（白名单优先）" % label,
                   code == 200 and d.get("open") is True and d.get("allowed") is False and
                   d.get("steps") == [], j)
         code, j = get_access(raw_token="bad-token")
         check("无效 token 按未登录处理",
               code == 200 and (j.get("data") or {}).get("allowed") is False and
               (j.get("data") or {}).get("steps") == [], j)
+
+        # 生产同款配置：开放班级 工网25C1 + 仅张三（姓名/学号）白名单 → 同班其他学生仍被拒
+        code, j = put_config(TEACHER, {
+            "open": True, "requireLogin": True,
+            "allowedClasses": ["工网25C1"],
+            "allowedStudents": [NAME_ZHANG], "allowedStudentIds": ["2025001"],
+        })
+        check("PUT config 班级+单白名单保存成功",
+              code == 200 and (j.get("data") or {}).get("open") is True and
+              (j.get("data") or {}).get("allowedClasses") == ["工网25C1"] and
+              (j.get("data") or {}).get("allowedStudents") == [NAME_ZHANG], j)
+        code, j = get_access(tokens[NAME_ZHANG])
+        check("班级+单白名单：白名单张三 allowed=true",
+              code == 200 and (j.get("data") or {}).get("allowed") is True and
+              (j.get("data") or {}).get("steps") == DEFAULT_STEPS, j)
+        for label, tok in [("同班非白名单工网班级生", tokens[NAME_CLASS]),
+                           ("班外其他学生", tokens[NAME_OTHER])]:
+            code, j = get_access(tok)
+            check("班级+单白名单：%s allowed=false" % label,
+                  code == 200 and (j.get("data") or {}).get("allowed") is False and
+                  (j.get("data") or {}).get("steps") == [], j)
 
         # 4. PUT progress：A/B 按权限，final-exam-practical 始终过滤
         now = int(time.time() * 1000)
@@ -361,12 +383,19 @@ def main():
         code, j = put_progress(tokens[NAME_CLASS], make_progress(now + 1000, STEP_A, 45))
         d = j.get("data") or {}
         filtered = j.get("filtered") or []
-        check("开放班级学生 A 卷允许，但实操始终过滤",
-              code == 200 and STEP_A not in filtered and STEP_P in filtered and
-              d.get("done", {}).get(STEP_A) == 1 and
-              (d.get("meta") or {}).get("scores", {}).get(STEP_A) == 45 and
+        check("同班非白名单工网班级生 A 卷/实操均被过滤，普通步骤保留",
+              code == 200 and STEP_A in filtered and STEP_P in filtered and
+              STEP_A not in (d.get("done") or {}) and
               d.get("done", {}).get(NORMAL_STEP) == 1, j)
-        assert_step_absent_api(d, STEP_P, "开放班级学生实操")
+        assert_step_absent_api(d, STEP_A, "同班非白名单工网班级生 A 卷")
+        assert_step_absent_api(d, STEP_P, "同班非白名单工网班级生实操")
+
+        code, j = put_progress(tokens[NAME_ZHANG], make_progress(now + 1500, STEP_A, 44))
+        d = j.get("data") or {}
+        check("白名单张三 A 卷可保存（白名单优先于班级）",
+              code == 200 and STEP_A not in (j.get("filtered") or []) and
+              d.get("done", {}).get(STEP_A) == 1 and
+              (d.get("meta") or {}).get("scores", {}).get(STEP_A) == 44, j)
 
         code, j = put_progress(tokens[NAME_ZHANG], make_progress(now + 2000, STEP_P, 50))
         d = j.get("data") or {}

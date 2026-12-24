@@ -230,6 +230,8 @@ function isSuperUserRole(role) {
   return role === 'super' || role === 'admin';
 }
 // 已登录学生是否允许参加考试；student 为 null 表示未登录/无效 token
+// 判定优先级：姓名/学号白名单 > 开放班级 > 全部已登录。
+// 填了姓名/学号白名单时，仅名单内命中者可考，开放班级不扩大范围；白名单为空时才按开放班级整班放行。
 function isExamAccessAllowed(cfg, student) {
   if (!student) {
     if (!cfg || !cfg.open) return false;
@@ -240,18 +242,18 @@ function isExamAccessAllowed(cfg, student) {
   // 超级用户/管理员：解锁全部考试内容（不受 open/名单/班级限制）
   if (isSuperUserRole(student.userRole)) return true;
   if (!cfg || !cfg.open) return false;
-  const hasLists = cfg.allowedStudents.length > 0 || cfg.allowedStudentIds.length > 0 ||
-    (Array.isArray(cfg.allowedClasses) && cfg.allowedClasses.length > 0);
-  if (hasLists) {
-    const name = student.name || '';
-    const sid = student.studentId ? String(student.studentId) : '';
-    const cls = student.className ? String(student.className) : '';
-    return (cfg.allowedStudents.length > 0 && cfg.allowedStudents.includes(name)) ||
-      (cfg.allowedStudentIds.length > 0 && sid !== '' && cfg.allowedStudentIds.includes(sid)) ||
-      (Array.isArray(cfg.allowedClasses) && cfg.allowedClasses.length > 0 &&
-        cls !== '' && cfg.allowedClasses.includes(cls));
+  const names = cfg.allowedStudents || [];
+  const ids = cfg.allowedStudentIds || [];
+  const classes = Array.isArray(cfg.allowedClasses) ? cfg.allowedClasses : [];
+  const name = student.name || '';
+  const sid = student.studentId ? String(student.studentId) : '';
+  const cls = student.className ? String(student.className) : '';
+  if (names.length > 0 || ids.length > 0) {
+    return (names.length > 0 && names.includes(name)) ||
+      (ids.length > 0 && sid !== '' && ids.includes(sid));
   }
-  return true; // 白名单为空：仅要求已登录（requireLogin=false 时未登录也放行，见上）
+  if (classes.length > 0) return cls !== '' && classes.includes(cls);
+  return true; // 白名单与开放班级均为空：仅要求已登录（requireLogin=false 时未登录也放行，见上）
 }
 function getOptionalStudent(req) {
   const auth = req.headers.authorization || '';
@@ -826,7 +828,7 @@ function requirePracticalStudentAccess(req, res) {
   const resolved = resolveExamAccess(getLabConfig('all'));
   const student = getStudentInfo(req.session.name);
   if (!isExamAccessAllowed(resolved.config, student)) {
-    res.status(403).json({ ok: false, error: '考试暂未开放或当前账号不在开放班级' });
+    res.status(403).json({ ok: false, error: '考试暂未开放或当前账号不在开放范围' });
     return null;
   }
   return student;

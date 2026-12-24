@@ -251,7 +251,7 @@ def main():
         ]:
             code, j = fn()
             check("未开放 %s → 403 指定文案" % label,
-                  code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放班级', (code, j))
+                  code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放范围', (code, j))
 
         teacher_checks = [
             ("GET exam-attempts 未登录", lambda: call("GET", "/api/lab/exam-attempts?step=" + STEP)),
@@ -273,14 +273,32 @@ def main():
                 code = res[0]
             check("%s → 401/403" % label, code in (401, 403), (code, res[1] if len(res) > 1 else ""))
 
-        # 教师开放考试（保留默认班级/名单）
+        # 教师开放考试（保留默认班级/名单：白名单优先，班级不扩大范围）
         code, j = call("PUT", "/api/lab/exam-access/config", {"open": True}, TEACHER)
         check("教师一键开放考试成功", code == 200 and (j.get("data") or {}).get("open") is True, j)
         code, j = get_attempt(tokens[NAME_OUT])
-        check("已开放但班外考生 → 403 指定文案",
-              code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放班级', (code, j))
+        check("已开放但非白名单/班外考生 → 403 指定文案",
+              code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放范围', (code, j))
         code, j = start_attempt(tokens[NAME_OUT])
         check("已开放但班外考生不能 start", code == 403, (code, j))
+        code, j = get_attempt(tokens[NAME_CLASS])
+        check("同班但不在姓名/学号白名单的班级考生 → 403（白名单优先，不整班放行）",
+              code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放范围', (code, j))
+        code, j = start_attempt(tokens[NAME_CLASS])
+        check("同班非白名单班级考生不能 start", code == 403, (code, j))
+
+        # 清空姓名/学号白名单，改为仅按开放班级整班放行，后续流程使用班级考生
+        code, j = call("PUT", "/api/lab/exam-access/config",
+                       {"allowedStudents": [], "allowedStudentIds": []}, TEACHER)
+        check("清空白名单保留开放班级（整班开放）成功",
+              code == 200 and (j.get("data") or {}).get("allowedClasses") == ["工网25C1"] and
+              (j.get("data") or {}).get("allowedStudents") == [] and
+              (j.get("data") or {}).get("allowedStudentIds") == [], j)
+        code, j = get_attempt(tokens[NAME_CLASS])
+        check("整班开放后同班班级考生可进入", code == 200, (code, j))
+        code, j = get_attempt(tokens[NAME_OUT])
+        check("整班开放后仍拒绝班外考生",
+              code == 403 and j.get("error") == '考试暂未开放或当前账号不在开放范围', (code, j))
 
         # ===== 2. start / GET / 幂等 / 不重置 =====
         code, j = get_attempt(tokens[NAME_ZHANG])
