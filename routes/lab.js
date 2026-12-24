@@ -135,6 +135,9 @@ const DEFAULT_EXAM_STEPS = ['final-exam-lab', 'final-exam-lab-b', PRACTICAL_STEP
 const DEFAULT_EXAM_ACCESS = {
   open: false,
   requireLogin: true,
+  allowedClassesEnabled: false,
+  allowedStudentsEnabled: true,
+  allowedStudentIdsEnabled: true,
   allowedClasses: ['工网25C1'],
   allowedStudents: ['张三', '徐雯'],
   allowedStudentIds: ['2025001', '2523161106'],
@@ -143,6 +146,9 @@ const DEFAULT_EXAM_ACCESS = {
 const EXAM_ACCESS_EMPTY_BASE = {
   open: false,
   requireLogin: true,
+  allowedClassesEnabled: false,
+  allowedStudentsEnabled: false,
+  allowedStudentIdsEnabled: false,
   allowedClasses: [],
   allowedStudents: [],
   allowedStudentIds: [],
@@ -157,6 +163,9 @@ function cloneExamAccess(cfg) {
   return {
     open: hasBool ? c.open : false,
     requireLogin: reqBool ? c.requireLogin : true,
+    allowedClassesEnabled: c.allowedClassesEnabled === true,
+    allowedStudentsEnabled: c.allowedStudentsEnabled === true,
+    allowedStudentIdsEnabled: c.allowedStudentIdsEnabled === true,
     allowedClasses: Array.isArray(c.allowedClasses) ? c.allowedClasses.slice() : [],
     allowedStudents: Array.isArray(c.allowedStudents) ? c.allowedStudents.slice() : [],
     allowedStudentIds: Array.isArray(c.allowedStudentIds) ? c.allowedStudentIds.slice() : [],
@@ -193,12 +202,29 @@ function normalizeExamAccess(raw, fallback) {
   const namesRaw = raw.allowedStudents !== undefined ? raw.allowedStudents : raw.allowed_students;
   const idsRaw = raw.allowedStudentIds !== undefined ? raw.allowedStudentIds : raw.allowed_student_ids;
   const stepsRaw = raw.steps !== undefined ? raw.steps : raw.allowed_steps;
+  const classes = toList(classesRaw, base.allowedClasses);
+  const names = toList(namesRaw, base.allowedStudents);
+  const ids = toList(idsRaw, base.allowedStudentIds);
+  // 生效开关：显式布尔值优先；旧配置无开关字段时按旧“白名单优先”结果迁移，避免旧配置一升级就整班放开
+  const readEnabled = (camel, snake, legacy) => {
+    const v = raw[camel] !== undefined ? raw[camel] : raw[snake];
+    return typeof v === 'boolean' ? v : legacy;
+  };
+  const hasWhitelist = names.length > 0 || ids.length > 0;
+  const legacy = {
+    classes: hasWhitelist ? false : classes.length > 0,
+    students: hasWhitelist ? names.length > 0 : false,
+    ids: hasWhitelist ? ids.length > 0 : false
+  };
   return {
     open: bool(openRaw, base.open),
     requireLogin: bool(requireLoginRaw, base.requireLogin),
-    allowedClasses: toList(classesRaw, base.allowedClasses),
-    allowedStudents: toList(namesRaw, base.allowedStudents),
-    allowedStudentIds: toList(idsRaw, base.allowedStudentIds),
+    allowedClassesEnabled: readEnabled('allowedClassesEnabled', 'allowed_classes_enabled', legacy.classes),
+    allowedStudentsEnabled: readEnabled('allowedStudentsEnabled', 'allowed_students_enabled', legacy.students),
+    allowedStudentIdsEnabled: readEnabled('allowedStudentIdsEnabled', 'allowed_student_ids_enabled', legacy.ids),
+    allowedClasses: classes,
+    allowedStudents: names,
+    allowedStudentIds: ids,
     steps: stepsRaw === undefined ? base.steps : normalizeStepList(stepsRaw, base.steps)
   };
 }
@@ -230,30 +256,32 @@ function isSuperUserRole(role) {
   return role === 'super' || role === 'admin';
 }
 // 已登录学生是否允许参加考试；student 为 null 表示未登录/无效 token
-// 判定优先级：姓名/学号白名单 > 开放班级 > 全部已登录。
-// 填了姓名/学号白名单时，仅名单内命中者可考，开放班级不扩大范围；白名单为空时才按开放班级整班放行。
+// 三条规则（开放班级/姓名白名单/学号白名单）各自看启用开关：
+//   勾选=生效，未勾选=忽略（即使填了内容）；多条生效规则之间为“或”，任一命中即允许；
+//   没有任何生效规则时，所有已登录学生可参加（requireLogin=false 时未登录也可访问考试开放态）。
 function isExamAccessAllowed(cfg, student) {
+  const ruleClasses = cfg && cfg.allowedClassesEnabled === true;
+  const ruleStudents = cfg && cfg.allowedStudentsEnabled === true;
+  const ruleIds = cfg && cfg.allowedStudentIdsEnabled === true;
+  const anyRule = ruleClasses || ruleStudents || ruleIds;
   if (!student) {
     if (!cfg || !cfg.open) return false;
-    const hasLists = cfg.allowedStudents.length > 0 || cfg.allowedStudentIds.length > 0 ||
-      (Array.isArray(cfg.allowedClasses) && cfg.allowedClasses.length > 0);
-    return cfg.requireLogin === false && !hasLists;
+    return cfg.requireLogin === false && !anyRule;
   }
-  // 超级用户/管理员：解锁全部考试内容（不受 open/名单/班级限制）
+  // 超级用户/管理员：解锁全部考试内容（不受 open/规则限制）
   if (isSuperUserRole(student.userRole)) return true;
   if (!cfg || !cfg.open) return false;
+  if (!anyRule) return true;
   const names = cfg.allowedStudents || [];
   const ids = cfg.allowedStudentIds || [];
   const classes = Array.isArray(cfg.allowedClasses) ? cfg.allowedClasses : [];
   const name = student.name || '';
   const sid = student.studentId ? String(student.studentId) : '';
   const cls = student.className ? String(student.className) : '';
-  if (names.length > 0 || ids.length > 0) {
-    return (names.length > 0 && names.includes(name)) ||
-      (ids.length > 0 && sid !== '' && ids.includes(sid));
-  }
-  if (classes.length > 0) return cls !== '' && classes.includes(cls);
-  return true; // 白名单与开放班级均为空：仅要求已登录（requireLogin=false 时未登录也放行，见上）
+  if (ruleStudents && names.includes(name)) return true;
+  if (ruleIds && sid !== '' && ids.includes(sid)) return true;
+  if (ruleClasses && cls !== '' && classes.includes(cls)) return true;
+  return false;
 }
 function getOptionalStudent(req) {
   const auth = req.headers.authorization || '';
@@ -276,6 +304,9 @@ function examAccessConfigResponse(config, overridden, updatedAt) {
   return {
     open: c.open,
     requireLogin: c.requireLogin,
+    allowedClassesEnabled: c.allowedClassesEnabled,
+    allowedStudentsEnabled: c.allowedStudentsEnabled,
+    allowedStudentIdsEnabled: c.allowedStudentIdsEnabled,
     allowedClasses: c.allowedClasses,
     allowedStudents: c.allowedStudents,
     allowedStudentIds: c.allowedStudentIds,
@@ -711,20 +742,50 @@ router.put('/exam-access/config', requireAuth, requireTeacher, progressLimiter, 
     }
     next.requireLogin = body.requireLogin;
   }
+  const readFlag = (key, snake) => body[key] !== undefined ? body[key] : body[snake];
+  for (const [key, snake] of [
+    ['allowedClassesEnabled', 'allowed_classes_enabled'],
+    ['allowedStudentsEnabled', 'allowed_students_enabled'],
+    ['allowedStudentIdsEnabled', 'allowed_student_ids_enabled']
+  ]) {
+    const v = readFlag(key, snake);
+    if (v !== undefined) {
+      if (typeof v !== 'boolean') return res.status(400).json({ ok: false, error: key + ' 必须为布尔值' });
+      next[key] = v;
+    }
+  }
   if (body.allowedClasses !== undefined) {
     const r = validateStrictStringList(body.allowedClasses, 'allowedClasses');
     if (r.error) return res.status(400).json({ ok: false, error: r.error });
     next.allowedClasses = r.value;
+    if (!r.value.length && readFlag('allowedClassesEnabled', 'allowed_classes_enabled') === undefined) {
+      next.allowedClassesEnabled = false;
+    }
   }
   if (body.allowedStudents !== undefined) {
     const r = validateStrictStringList(body.allowedStudents, 'allowedStudents');
     if (r.error) return res.status(400).json({ ok: false, error: r.error });
     next.allowedStudents = r.value;
+    if (!r.value.length && readFlag('allowedStudentsEnabled', 'allowed_students_enabled') === undefined) {
+      next.allowedStudentsEnabled = false;
+    }
   }
   if (body.allowedStudentIds !== undefined) {
     const r = validateStrictStringList(body.allowedStudentIds, 'allowedStudentIds');
     if (r.error) return res.status(400).json({ ok: false, error: r.error });
     next.allowedStudentIds = r.value;
+    if (!r.value.length && readFlag('allowedStudentIdsEnabled', 'allowed_student_ids_enabled') === undefined) {
+      next.allowedStudentIdsEnabled = false;
+    }
+  }
+  if (next.allowedClassesEnabled && !next.allowedClasses.length) {
+    return res.status(400).json({ ok: false, error: '已勾选“开放班级”规则，请填写至少一个班级' });
+  }
+  if (next.allowedStudentsEnabled && !next.allowedStudents.length) {
+    return res.status(400).json({ ok: false, error: '已勾选“姓名白名单”规则，请填写至少一个姓名' });
+  }
+  if (next.allowedStudentIdsEnabled && !next.allowedStudentIds.length) {
+    return res.status(400).json({ ok: false, error: '已勾选“学号白名单”规则，请填写至少一个学号' });
   }
   if (body.steps !== undefined) {
     const r = validateStrictSteps(body.steps);

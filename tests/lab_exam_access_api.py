@@ -264,8 +264,11 @@ def main():
         # 1. 默认来自 all.json：open=false、开放班级工网25C1、steps 含实操
         code, j = get_config(TEACHER)
         d = j.get("data") or {}
-        check("默认配置读取 all.json（open=false/allowedClasses/steps）",
+        check("默认配置读取 all.json（open=false/开关/列表/steps）",
               code == 200 and d.get("open") is False and d.get("requireLogin") is True and
+              d.get("allowedClassesEnabled") is False and
+              d.get("allowedStudentsEnabled") is True and
+              d.get("allowedStudentIdsEnabled") is True and
               d.get("allowedClasses") == ["工网25C1"] and
               d.get("allowedStudents") == [NAME_ZHANG, NAME_XU] and
               d.get("allowedStudentIds") == ["2025001", "2523161106"] and
@@ -358,6 +361,68 @@ def main():
                   code == 200 and (j.get("data") or {}).get("allowed") is False and
                   (j.get("data") or {}).get("steps") == [], j)
 
+        # 3b. 三条规则各自勾选开关：勾选才生效；生效规则 OR（无优先级）；未勾选忽略填写内容
+        # 勾选 class + name，不勾选 id（即使填了学号）→ 工网25C1 整班 + 张三(考试班) 都可；徐雯/其他学生不可
+        code, j = put_config(TEACHER, {
+            "open": True, "requireLogin": True,
+            "allowedClassesEnabled": True, "allowedStudentsEnabled": True, "allowedStudentIdsEnabled": False,
+            "allowedClasses": ["工网25C1"], "allowedStudents": [NAME_ZHANG],
+            "allowedStudentIds": ["2523161106"], "steps": DEFAULT_STEPS,
+        })
+        d = j.get("data") or {}
+        check("班级+姓名勾选、学号未勾选保存成功",
+              code == 200 and d.get("allowedClassesEnabled") is True and
+              d.get("allowedStudentsEnabled") is True and d.get("allowedStudentIdsEnabled") is False and
+              d.get("allowedStudentIds") == ["2523161106"], j)
+        for label, tok in [("张三(姓名规则)", tokens[NAME_ZHANG]), ("工网班级生(整班规则)", tokens[NAME_CLASS])]:
+            code, j = get_access(tok)
+            check("勾选规则 OR：%s allowed=true" % label,
+                  code == 200 and (j.get("data") or {}).get("allowed") is True and
+                  (j.get("data") or {}).get("steps") == DEFAULT_STEPS, j)
+        for label, tok in [("徐雯(仅未勾选学号命中)", tokens[NAME_XU]), ("其他学生", tokens[NAME_OTHER])]:
+            code, j = get_access(tok)
+            check("勾选规则 OR：%s allowed=false" % label,
+                  code == 200 and (j.get("data") or {}).get("allowed") is False and
+                  (j.get("data") or {}).get("steps") == [], j)
+        # 三个都填但都不勾选 → 规则都不生效，所有已登录学生可参加（未登录仍拒绝）
+        code, j = put_config(TEACHER, {
+            "open": True, "requireLogin": True,
+            "allowedClassesEnabled": False, "allowedStudentsEnabled": False, "allowedStudentIdsEnabled": False,
+            "allowedClasses": ["工网25C1"], "allowedStudents": [NAME_ZHANG],
+            "allowedStudentIds": ["2025001"], "steps": DEFAULT_STEPS,
+        })
+        check("三条规则全部取消勾选保存成功（内容保留）",
+              code == 200 and (j.get("data") or {}).get("allowedClassesEnabled") is False and
+              (j.get("data") or {}).get("allowedStudentsEnabled") is False and
+              (j.get("data") or {}).get("allowedStudentIdsEnabled") is False and
+              (j.get("data") or {}).get("allowedStudents") == [NAME_ZHANG], j)
+        code, j = get_access(tokens[NAME_OTHER])
+        check("全部未勾选：普通已登录学生 allowed=true",
+              code == 200 and (j.get("data") or {}).get("allowed") is True and
+              (j.get("data") or {}).get("steps") == DEFAULT_STEPS, j)
+        code, j = get_access()
+        check("全部未勾选 + 必须登录：未登录 allowed=false",
+              code == 200 and (j.get("data") or {}).get("allowed") is False and
+              (j.get("data") or {}).get("steps") == [], j)
+        # 已勾选但内容为空 → 400；开关非布尔 → 400
+        for body, label in [
+            ({"allowedClassesEnabled": "true"}, "班级开关非布尔"),
+            ({"allowedStudentIdsEnabled": True, "allowedStudentIds": []}, "勾选学号但内容为空"),
+        ]:
+            code, j = put_config(TEACHER, body)
+            check("PUT config 开关校验 %s → 400" % label,
+                  code == 400 and j.get("ok") is False and bool(j.get("error")), (code, j))
+        # 恢复成生产同款：班级不勾选、姓名/学号勾选仅张三（后续 progress 测试继续用）
+        code, j = put_config(TEACHER, {
+            "open": True, "requireLogin": True,
+            "allowedClassesEnabled": False, "allowedStudentsEnabled": True, "allowedStudentIdsEnabled": True,
+            "allowedClasses": ["工网25C1"], "allowedStudents": [NAME_ZHANG],
+            "allowedStudentIds": ["2025001"], "steps": DEFAULT_STEPS,
+        })
+        check("恢复生产同款配置（班级未勾选+张三名单）成功",
+              code == 200 and (j.get("data") or {}).get("allowedClassesEnabled") is False and
+              (j.get("data") or {}).get("allowedStudentsEnabled") is True, j)
+
         # 4. PUT progress：A/B 按权限，final-exam-practical 始终过滤
         now = int(time.time() * 1000)
         code, j = put_progress(tokens[NAME_OTHER], make_progress(now, STEP_A, 50))
@@ -416,12 +481,14 @@ def main():
         # 5. 动态修改 allowedClasses / open 即时生效
         code, j = put_config(TEACHER, {
             "open": True, "requireLogin": True,
+            "allowedClassesEnabled": True, "allowedStudentsEnabled": False, "allowedStudentIdsEnabled": False,
             "allowedClasses": ["机电25D1"], "allowedStudents": [], "allowedStudentIds": [],
             "steps": DEFAULT_STEPS,
         })
         d = j.get("data") or {}
         check("PUT config 修改 allowedClasses 成功",
-              code == 200 and d.get("allowedClasses") == ["机电25D1"] and
+              code == 200 and d.get("allowedClassesEnabled") is True and
+              d.get("allowedClasses") == ["机电25D1"] and
               d.get("allowedStudents") == [] and d.get("allowedStudentIds") == [], j)
         code, j = get_access(tokens[NAME_OTHER])
         check("动态开放班级：机电25D1 学生 allowed=true",
@@ -458,12 +525,16 @@ def main():
         # 6. 空白名单语义 + requireLogin
         code, j = put_config(TEACHER, {
             "open": True, "requireLogin": True,
+            "allowedClassesEnabled": False, "allowedStudentsEnabled": False, "allowedStudentIdsEnabled": False,
             "allowedClasses": [], "allowedStudents": [], "allowedStudentIds": [],
             "steps": DEFAULT_STEPS,
         })
         check("PUT config 清空全部白名单成功",
               code == 200 and (j.get("data") or {}).get("allowedClasses") == [] and
-              (j.get("data") or {}).get("allowedStudents") == [], j)
+              (j.get("data") or {}).get("allowedStudents") == [] and
+              (j.get("data") or {}).get("allowedClassesEnabled") is False and
+              (j.get("data") or {}).get("allowedStudentsEnabled") is False and
+              (j.get("data") or {}).get("allowedStudentIdsEnabled") is False, j)
         code, j = get_access()
         check("空白名单 + requireLogin=true：未登录 denied",
               code == 200 and (j.get("data") or {}).get("allowed") is False and
@@ -482,7 +553,7 @@ def main():
               code == 200 and (j.get("data") or {}).get("requireLogin") is False and
               (j.get("data") or {}).get("allowed") is True and
               (j.get("data") or {}).get("steps") == DEFAULT_STEPS, j)
-        code, j = put_config(TEACHER, {"allowedClasses": ["工网25C1"]})
+        code, j = put_config(TEACHER, {"allowedClasses": ["工网25C1"], "allowedClassesEnabled": True})
         code, j = get_access()
         check("非空白名单 + requireLogin=false：未登录 denied",
               code == 200 and (j.get("data") or {}).get("allowed") is False, j)
@@ -496,6 +567,7 @@ def main():
         # 7. 持久化：保存后重启仍保留
         final_cfg = {
             "open": True, "requireLogin": True,
+            "allowedClassesEnabled": True, "allowedStudentsEnabled": False, "allowedStudentIdsEnabled": False,
             "allowedClasses": ["工网25C1"], "allowedStudents": [], "allowedStudentIds": [],
             "steps": DEFAULT_STEPS,
         }
@@ -503,6 +575,8 @@ def main():
         saved = j.get("data") or {}
         check("持久化前保存配置成功",
               code == 200 and saved.get("source") == "override" and
+              saved.get("allowedClassesEnabled") is True and
+              saved.get("allowedStudentsEnabled") is False and
               saved.get("allowedClasses") == ["工网25C1"] and bool(saved.get("updatedAt")), j)
         saved_at = saved.get("updatedAt")
         conn = sqlite3.connect(str(db_path), timeout=5)
@@ -511,16 +585,19 @@ def main():
         finally:
             conn.close()
         db_cfg = json.loads(row[0]) if row else {}
-        check("DB lab_exam_access 行写入 allowedClasses",
-              bool(row) and db_cfg.get("allowedClasses") == ["工网25C1"], db_cfg)
+        check("DB lab_exam_access 行写入 allowedClasses 与开关",
+              bool(row) and db_cfg.get("allowedClasses") == ["工网25C1"] and
+              db_cfg.get("allowedClassesEnabled") is True and
+              db_cfg.get("allowedStudentsEnabled") is False, db_cfg)
         stop_server(proc, log_f)
         proc = log_f = None
         proc, BASE, log_f, log_path = start_server(tmp)
         code, j = get_config(TEACHER)
         d = j.get("data") or {}
-        check("重启后 GET config 保留覆盖配置",
+        check("重启后 GET config 保留覆盖配置与开关",
               code == 200 and d.get("open") is True and d.get("source") == "override" and
               d.get("overridden") is True and d.get("allowedClasses") == ["工网25C1"] and
+              d.get("allowedClassesEnabled") is True and d.get("allowedStudentsEnabled") is False and
               d.get("steps") == DEFAULT_STEPS and d.get("updatedAt") == saved_at, j)
         code, j = get_access(tokens[NAME_CLASS])
         check("重启后班级学生仍 allowed",

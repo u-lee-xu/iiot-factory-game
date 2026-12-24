@@ -239,6 +239,13 @@ def main():
             check("初始开放控制为已关闭且默认开放班级 工网25C1",
                   "已关闭" in page.inner_text("#examAccessStatus") and
                   "工网25C1" in page.input_value("#examAccessClasses"), page.inner_text("#examAccessStatus"))
+            status0 = page.inner_text("#examAccessStatus")
+            check("开放规则开关默认：班级未勾选、姓名/学号已勾选并显示生效范围",
+                  (not page.is_checked("#examAccessClassesEnabled")) and
+                  page.is_checked("#examAccessStudentsEnabled") and
+                  page.is_checked("#examAccessStudentIdsEnabled") and
+                  "姓名白名单：张三、徐雯（已启用）" in status0 and
+                  "开放班级：工网25C1（工网应用25C1班）（未启用）" in status0, status0)
             check("初始成绩列表含张三已交卷、徐雯未开始",
                   "张三" in page.inner_text("#examAttemptTable") and
                   "已交卷" in page.inner_text("#examAttemptTable") and
@@ -258,8 +265,9 @@ def main():
             check("一键开放考试：PUT open=true + 状态变为已开放",
                   saved.get("ok") and (saved.get("data") or {}).get("open") is True and
                   "已开放" in page.inner_text("#examAccessStatus"), saved)
-            # 保存开放班级
+            # 保存开放班级（勾选开放班级开关后生效）
             page.fill("#examAccessClasses", "工网25C1\n机电25D1")
+            page.check("#examAccessClassesEnabled")
             with page.expect_response(
                     lambda r: r.url.endswith("/api/lab/exam-access/config") and
                     r.request.method == "PUT", timeout=10000) as resp_info:
@@ -267,9 +275,14 @@ def main():
             saved_cls = resp_info.value.json()
             page.wait_for_function(
                 "() => document.getElementById('examAccessClasses').value.includes('机电25D1')")
-            check("保存开放班级（逗号/换行）",
+            page.wait_for_function(
+                "() => document.getElementById('examAccessStatus').innerText.includes('已生效规则')")
+            check("保存开放班级（逗号/换行）并勾选开关生效",
                   saved_cls.get("ok") and
-                  (saved_cls.get("data") or {}).get("allowedClasses") == ["工网25C1", "机电25D1"], saved_cls)
+                  (saved_cls.get("data") or {}).get("allowedClasses") == ["工网25C1", "机电25D1"] and
+                  (saved_cls.get("data") or {}).get("allowedClassesEnabled") is True and
+                  (saved_cls.get("data") or {}).get("allowedStudentsEnabled") is True and
+                  "已生效规则（任一命中即可）" in page.inner_text("#examAccessStatus"), saved_cls)
 
             # 查看评分结果表
             with page.expect_response(

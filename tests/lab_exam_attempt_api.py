@@ -287,13 +287,18 @@ def main():
         code, j = start_attempt(tokens[NAME_CLASS])
         check("同班非白名单班级考生不能 start", code == 403, (code, j))
 
-        # 清空姓名/学号白名单，改为仅按开放班级整班放行，后续流程使用班级考生
+        # 清空姓名/学号白名单并勾选“开放班级”规则（整班开放），后续流程使用班级考生
         code, j = call("PUT", "/api/lab/exam-access/config",
-                       {"allowedStudents": [], "allowedStudentIds": []}, TEACHER)
-        check("清空白名单保留开放班级（整班开放）成功",
+                       {"allowedStudents": [], "allowedStudentIds": [],
+                        "allowedStudentsEnabled": False, "allowedStudentIdsEnabled": False,
+                        "allowedClassesEnabled": True}, TEACHER)
+        check("清空白名单并勾选开放班级（整班开放）成功",
               code == 200 and (j.get("data") or {}).get("allowedClasses") == ["工网25C1"] and
+              (j.get("data") or {}).get("allowedClassesEnabled") is True and
               (j.get("data") or {}).get("allowedStudents") == [] and
-              (j.get("data") or {}).get("allowedStudentIds") == [], j)
+              (j.get("data") or {}).get("allowedStudentsEnabled") is False and
+              (j.get("data") or {}).get("allowedStudentIds") == [] and
+              (j.get("data") or {}).get("allowedStudentIdsEnabled") is False, j)
         code, j = get_attempt(tokens[NAME_CLASS])
         check("整班开放后同班班级考生可进入", code == 200, (code, j))
         code, j = get_attempt(tokens[NAME_OUT])

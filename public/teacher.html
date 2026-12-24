@@ -183,6 +183,8 @@ tbody tr:last-child td { border-bottom: none; }
   .textarea-input{width:100%;resize:vertical;line-height:1.45}
   .inline-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#374151;font-weight:400}
   .checkbox-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#374151;cursor:pointer}
+  .rule-check{font-weight:600;color:#1e3a5f}
+  .rule-check input{width:14px;height:14px;margin:0}
   .exam-panel{padding:14px 16px;margin-bottom:12px}
   .exam-open-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
   .exam-access-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
@@ -343,24 +345,27 @@ tbody tr:last-child td { border-bottom: none; }
         <span id="examAccessUpdated" class="hint-text"></span>
       </div>
       <div class="form-grid" style="margin-top:10px">
-        <label class="form-label">开放班级（整班开放用；逗号/换行/顿号分隔）
+        <div class="form-label">
+          <label class="checkbox-label rule-check"><input type="checkbox" id="examAccessClassesEnabled"> 开放班级（整班）· 打勾生效</label>
           <textarea class="textarea-input" id="examAccessClasses" rows="3" placeholder="工网25C1（工网应用25C1班）"></textarea>
-          <span class="field-hint">仅在姓名/学号白名单均留空时生效：命中班级的学生都可参加；默认 工网25C1（工网应用25C1班）。</span>
-        </label>
-        <label class="form-label">姓名白名单（优先；逗号/换行分隔）
+          <span class="field-hint">勾选后生效：名单内班级的全部学生可参加；不勾选则忽略本栏内容（填了班级名也不生效）。</span>
+        </div>
+        <div class="form-label">
+          <label class="checkbox-label rule-check"><input type="checkbox" id="examAccessStudentsEnabled"> 姓名白名单 · 打勾生效</label>
           <textarea class="textarea-input" id="examAccessStudents" rows="3" placeholder="张三&#10;徐雯"></textarea>
-          <span class="field-hint">填写后仅名单内学生可参加，不再整班开放；与学号白名单任一命中即通过。</span>
-        </label>
-        <label class="form-label">学号白名单（优先；逗号/换行分隔）
+          <span class="field-hint">勾选后生效：名单内姓名的学生可参加；不勾选则忽略本栏内容。</span>
+        </div>
+        <div class="form-label">
+          <label class="checkbox-label rule-check"><input type="checkbox" id="examAccessStudentIdsEnabled"> 学号白名单 · 打勾生效</label>
           <textarea class="textarea-input" id="examAccessStudentIds" rows="3" placeholder="2025001&#10;2523161106"></textarea>
-          <span class="field-hint">填写后仅名单内学生可参加；要与开放班级整班开放，请先清空姓名/学号白名单。</span>
-        </label>
+          <span class="field-hint">勾选后生效：名单内学号的学生可参加；不勾选则忽略本栏内容。</span>
+        </div>
       </div>
       <div class="exam-access-foot">
         <label class="checkbox-label"><input type="checkbox" id="examAccessRequireLogin"> 必须登录后才能参加</label>
         <button class="btn primary" id="examAccessSaveBtn" onclick="saveExamAccessConfig()">保存设置</button>
       </div>
-      <div class="field-hint" style="margin-top:6px">规则：姓名/学号白名单优先——填写后仅名单内学生可参加（开放班级不扩大范围）；白名单均留空时按开放班级整班放行；两者均留空且勾选“必须登录”时，所有已登录学生可参加（未登录不可写入）。仅作用于期末 A/B 与独立实操考试，不影响综合项目一/二；保存后立即生效。</div>
+      <div class="field-hint" style="margin-top:6px">规则：每条规则只有打勾才生效（未勾选时即使填了班级/姓名/学号也不生效）；多条已勾选规则之间为“或”关系——班级命中、姓名命中或学号命中任一即可参加，无优先级。三条规则均未勾选时，所有已登录学生可参加。已勾选的规则必须填写内容，否则无法保存。仅作用于期末 A/B 与独立实操考试，不影响综合项目一/二；保存后立即生效。</div>
     </div>
     <div class="exam-attempt-toolbar">
       <span class="panel-title" style="margin:0">学生成绩列表</span>
@@ -1382,12 +1387,18 @@ async function loadExamAccessConfig() {
   const c = data.data || {};
   examAccessConfigCache = c;
   $('examAccessRequireLogin').checked = c.requireLogin !== false;
+  $('examAccessClassesEnabled').checked = c.allowedClassesEnabled === true;
+  $('examAccessStudentsEnabled').checked = c.allowedStudentsEnabled === true;
+  $('examAccessStudentIdsEnabled').checked = c.allowedStudentIdsEnabled === true;
   $('examAccessClasses').value = (c.allowedClasses || []).join('\n');
   $('examAccessStudents').value = (c.allowedStudents || []).join('\n');
   $('examAccessStudentIds').value = (c.allowedStudentIds || []).join('\n');
   const openText = c.open === true
     ? '<span style="color:#15803d;font-weight:600">已开放</span>'
     : '<span style="color:#b91c1c;font-weight:600">已关闭</span>';
+  const classOn = c.allowedClassesEnabled === true;
+  const studentsOn = c.allowedStudentsEnabled === true;
+  const idsOn = c.allowedStudentIdsEnabled === true;
   const classes = (c.allowedClasses || []).map(function (x) {
     return x === '工网25C1' ? '工网25C1（工网应用25C1班）' : x;
   }).join('、') || '（空）';
@@ -1395,20 +1406,20 @@ async function loadExamAccessConfig() {
   const ids = (c.allowedStudentIds || []).join('、') || '（空）';
   const loginText = c.requireLogin !== false ? '必须登录' : '不要求登录';
   const srcText = c.overridden ? '后台覆盖配置' : '默认配置（all.json / 内置）';
-  const hasName = (c.allowedStudents || []).length > 0 || (c.allowedStudentIds || []).length > 0;
-  const hasClass = (c.allowedClasses || []).length > 0;
-  const scopeText = hasName
-    ? '仅姓名/学号白名单命中者（开放班级不扩大范围）'
-    : (hasClass
-      ? '整班开放：' + classes
-      : (c.requireLogin !== false ? '所有已登录学生' : '所有用户（不要求登录）'));
+  const activeParts = [];
+  if (classOn) activeParts.push('班级：' + classes + '（整班）');
+  if (studentsOn) activeParts.push('姓名：' + names);
+  if (idsOn) activeParts.push('学号：' + ids);
+  const scopeText = activeParts.length
+    ? '已生效规则（任一命中即可）：' + activeParts.join('；')
+    : (c.requireLogin !== false ? '未启用任何限制规则：所有已登录学生可参加' : '未启用任何限制规则：不要求登录');
   status.innerHTML = '<b>当前状态：</b>' + openText +
     '　<b>登录要求：</b>' + loginText +
     '　<b>来源：</b>' + esc(srcText) +
     '<div style="margin-top:4px">生效范围：' + esc(scopeText) +
-    '<br>开放班级：' + esc(classes) +
-    '<br>姓名白名单：' + esc(names) +
-    '<br>学号白名单：' + esc(ids) +
+    '<br>开放班级：' + esc(classes) + '（' + (classOn ? '已启用' : '未启用') + '）' +
+    '<br>姓名白名单：' + esc(names) + '（' + (studentsOn ? '已启用' : '未启用') + '）' +
+    '<br>学号白名单：' + esc(ids) + '（' + (idsOn ? '已启用' : '未启用') + '）' +
     '<br>生效步骤：' + esc((c.steps || []).join('、') || '（空）') + '</div>';
   $('examAccessUpdated').textContent = c.updatedAt ? '最后更新时间：' + c.updatedAt : '尚未通过后台保存，当前使用默认配置';
   const filter = $('examAttemptClassFilter');
@@ -1442,6 +1453,9 @@ async function saveExamAccessConfig() {
     const body = {
       open: !!(examAccessConfigCache && examAccessConfigCache.open === true),
       requireLogin: $('examAccessRequireLogin').checked,
+      allowedClassesEnabled: $('examAccessClassesEnabled').checked,
+      allowedStudentsEnabled: $('examAccessStudentsEnabled').checked,
+      allowedStudentIdsEnabled: $('examAccessStudentIdsEnabled').checked,
       allowedClasses: splitExamAccessList($('examAccessClasses').value),
       allowedStudents: splitExamAccessList($('examAccessStudents').value),
       allowedStudentIds: splitExamAccessList($('examAccessStudentIds').value)
