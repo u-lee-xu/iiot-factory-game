@@ -136,11 +136,11 @@ const DEFAULT_EXAM_ACCESS = {
   open: false,
   requireLogin: true,
   allowedClassesEnabled: false,
-  allowedStudentsEnabled: true,
-  allowedStudentIdsEnabled: true,
-  allowedClasses: ['工网25C1'],
-  allowedStudents: ['张三', '徐雯'],
-  allowedStudentIds: ['2025001', '2523161106'],
+  allowedStudentsEnabled: false,
+  allowedStudentIdsEnabled: false,
+  allowedClasses: [],
+  allowedStudents: [],
+  allowedStudentIds: [],
   steps: DEFAULT_EXAM_STEPS.slice()
 };
 const EXAM_ACCESS_EMPTY_BASE = {
@@ -257,30 +257,34 @@ function isSuperUserRole(role) {
 }
 // 已登录学生是否允许参加考试；student 为 null 表示未登录/无效 token
 // 三条规则（开放班级/姓名白名单/学号白名单）各自看启用开关：
-//   勾选=生效，未勾选=忽略（即使填了内容）；多条生效规则之间为“或”，任一命中即允许；
-//   没有任何生效规则时，所有已登录学生可参加（requireLogin=false 时未登录也可访问考试开放态）。
+//   勾选且填写了内容才算生效；未勾选或勾选但内容为空都忽略；
+//   多条生效规则之间为“或”，任一命中即允许；没有任何生效规则时普通学生一律不允许参加
+//   （即使 open=true，学生也无法参加；超级用户/管理员仍放行全部内容）。
 function isExamAccessAllowed(cfg, student) {
   const ruleClasses = cfg && cfg.allowedClassesEnabled === true;
   const ruleStudents = cfg && cfg.allowedStudentsEnabled === true;
   const ruleIds = cfg && cfg.allowedStudentIdsEnabled === true;
-  const anyRule = ruleClasses || ruleStudents || ruleIds;
+  const anyEnabled = ruleClasses || ruleStudents || ruleIds;
   if (!student) {
     if (!cfg || !cfg.open) return false;
-    return cfg.requireLogin === false && !anyRule;
+    return cfg.requireLogin === false && !anyEnabled;
   }
   // 超级用户/管理员：解锁全部考试内容（不受 open/规则限制）
   if (isSuperUserRole(student.userRole)) return true;
   if (!cfg || !cfg.open) return false;
-  if (!anyRule) return true;
   const names = cfg.allowedStudents || [];
   const ids = cfg.allowedStudentIds || [];
   const classes = Array.isArray(cfg.allowedClasses) ? cfg.allowedClasses : [];
+  const effClasses = ruleClasses && classes.length > 0;
+  const effNames = ruleStudents && names.length > 0;
+  const effIds = ruleIds && ids.length > 0;
+  if (!effClasses && !effNames && !effIds) return false;
   const name = student.name || '';
   const sid = student.studentId ? String(student.studentId) : '';
   const cls = student.className ? String(student.className) : '';
-  if (ruleStudents && names.includes(name)) return true;
-  if (ruleIds && sid !== '' && ids.includes(sid)) return true;
-  if (ruleClasses && cls !== '' && classes.includes(cls)) return true;
+  if (effNames && names.includes(name)) return true;
+  if (effIds && sid !== '' && ids.includes(sid)) return true;
+  if (effClasses && cls !== '' && classes.includes(cls)) return true;
   return false;
 }
 function getOptionalStudent(req) {
@@ -777,15 +781,6 @@ router.put('/exam-access/config', requireAuth, requireTeacher, progressLimiter, 
     if (!r.value.length && readFlag('allowedStudentIdsEnabled', 'allowed_student_ids_enabled') === undefined) {
       next.allowedStudentIdsEnabled = false;
     }
-  }
-  if (next.allowedClassesEnabled && !next.allowedClasses.length) {
-    return res.status(400).json({ ok: false, error: '已勾选“开放班级”规则，请填写至少一个班级' });
-  }
-  if (next.allowedStudentsEnabled && !next.allowedStudents.length) {
-    return res.status(400).json({ ok: false, error: '已勾选“姓名白名单”规则，请填写至少一个姓名' });
-  }
-  if (next.allowedStudentIdsEnabled && !next.allowedStudentIds.length) {
-    return res.status(400).json({ ok: false, error: '已勾选“学号白名单”规则，请填写至少一个学号' });
   }
   if (body.steps !== undefined) {
     const r = validateStrictSteps(body.steps);

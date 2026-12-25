@@ -254,7 +254,7 @@ def main():
             check("默认班级筛选为工网25C1",
                   page.input_value("#examAttemptClassFilter") == "工网25C1")
 
-            # 一键开放
+            # 开放考试（保存当前勾选/内容并 open=true）
             with page.expect_response(
                     lambda r: r.url.endswith("/api/lab/exam-access/config") and
                     r.request.method == "PUT", timeout=10000) as resp_info:
@@ -262,22 +262,25 @@ def main():
             saved = resp_info.value.json()
             page.wait_for_function(
                 "() => document.getElementById('examAccessStatus').innerText.includes('已开放')")
-            check("一键开放考试：PUT open=true + 状态变为已开放",
+            check("开放考试：PUT open=true + 保存当前规则 + 状态变为已开放",
                   saved.get("ok") and (saved.get("data") or {}).get("open") is True and
+                  (saved.get("data") or {}).get("allowedClasses") == ["工网25C1"] and
+                  (saved.get("data") or {}).get("allowedClassesEnabled") is False and
+                  (saved.get("data") or {}).get("allowedStudentsEnabled") is True and
                   "已开放" in page.inner_text("#examAccessStatus"), saved)
-            # 保存开放班级（勾选开放班级开关后生效）
+            # 修改开放班级并勾选，再点击开放考试保存生效
             page.fill("#examAccessClasses", "工网25C1\n机电25D1")
             page.check("#examAccessClassesEnabled")
             with page.expect_response(
                     lambda r: r.url.endswith("/api/lab/exam-access/config") and
                     r.request.method == "PUT", timeout=10000) as resp_info:
-                page.click("#examAccessSaveBtn")
+                page.click("#examOpenBtn")
             saved_cls = resp_info.value.json()
             page.wait_for_function(
                 "() => document.getElementById('examAccessClasses').value.includes('机电25D1')")
             page.wait_for_function(
                 "() => document.getElementById('examAccessStatus').innerText.includes('已生效规则')")
-            check("保存开放班级（逗号/换行）并勾选开关生效",
+            check("开放考试保存开放班级（逗号/换行）并勾选开关生效",
                   saved_cls.get("ok") and
                   (saved_cls.get("data") or {}).get("allowedClasses") == ["工网25C1", "机电25D1"] and
                   (saved_cls.get("data") or {}).get("allowedClassesEnabled") is True and

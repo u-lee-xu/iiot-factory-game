@@ -397,21 +397,27 @@ def main():
               (j.get("data") or {}).get("allowedStudentIdsEnabled") is False and
               (j.get("data") or {}).get("allowedStudents") == [NAME_ZHANG], j)
         code, j = get_access(tokens[NAME_OTHER])
-        check("全部未勾选：普通已登录学生 allowed=true",
-              code == 200 and (j.get("data") or {}).get("allowed") is True and
-              (j.get("data") or {}).get("steps") == DEFAULT_STEPS, j)
+        check("全部未勾选：普通已登录学生 allowed=false（无生效规则学生无法参加）",
+              code == 200 and (j.get("data") or {}).get("allowed") is False and
+              (j.get("data") or {}).get("steps") == [], j)
         code, j = get_access()
         check("全部未勾选 + 必须登录：未登录 allowed=false",
               code == 200 and (j.get("data") or {}).get("allowed") is False and
               (j.get("data") or {}).get("steps") == [], j)
-        # 已勾选但内容为空 → 400；开关非布尔 → 400
-        for body, label in [
-            ({"allowedClassesEnabled": "true"}, "班级开关非布尔"),
-            ({"allowedStudentIdsEnabled": True, "allowedStudentIds": []}, "勾选学号但内容为空"),
-        ]:
-            code, j = put_config(TEACHER, body)
-            check("PUT config 开关校验 %s → 400" % label,
-                  code == 400 and j.get("ok") is False and bool(j.get("error")), (code, j))
+        # 勾选但内容为空：允许保存/开放，但该规则不生效、学生无法参加；开关非布尔仍 400
+        code, j = put_config(TEACHER, {"allowedStudentIdsEnabled": True, "allowedStudentIds": []})
+        d = j.get("data") or {}
+        check("勾选学号但内容为空允许保存（open=true）",
+              code == 200 and d.get("open") is True and
+              d.get("allowedStudentIdsEnabled") is True and d.get("allowedStudentIds") == [] and
+              d.get("allowedClassesEnabled") is False and d.get("allowedStudentsEnabled") is False, j)
+        code, j = get_access(tokens[NAME_ZHANG])
+        check("勾选但未填写内容：学生仍 allowed=false",
+              code == 200 and (j.get("data") or {}).get("allowed") is False and
+              (j.get("data") or {}).get("steps") == [], j)
+        code, j = put_config(TEACHER, {"allowedClassesEnabled": "true"})
+        check("PUT config 开关校验 班级开关非布尔 → 400",
+              code == 400 and j.get("ok") is False and bool(j.get("error")), (code, j))
         # 恢复成生产同款：班级不勾选、姓名/学号勾选仅张三（后续 progress 测试继续用）
         code, j = put_config(TEACHER, {
             "open": True, "requireLogin": True,
@@ -540,9 +546,9 @@ def main():
               code == 200 and (j.get("data") or {}).get("allowed") is False and
               (j.get("data") or {}).get("steps") == [], j)
         code, j = get_access(tokens[NAME_EMPTY])
-        check("空白名单 + requireLogin=true：已登录学生 allowed",
-              code == 200 and (j.get("data") or {}).get("allowed") is True and
-              (j.get("data") or {}).get("steps") == DEFAULT_STEPS, j)
+        check("空白名单 + requireLogin=true：已登录学生 allowed=false（无生效规则无法参加）",
+              code == 200 and (j.get("data") or {}).get("allowed") is False and
+              (j.get("data") or {}).get("steps") == [], j)
         code, j = put_config(TEACHER, {"requireLogin": False})
         d = j.get("data") or {}
         check("PUT config 局部更新 requireLogin=false 保留其他字段",
