@@ -44,6 +44,7 @@ function isHashed(pw) {
 const _defaultPwCache = new Map();
 async function isDefaultPassword(pw) {
   if (!pw) return true;
+  if (String(pw) === DEFAULT_PASSWORD) return true;
   if (_defaultPwCache.has(pw)) return _defaultPwCache.get(pw);
   const _res = await _isDefaultPasswordUncached(pw);
   if (_defaultPwCache.size > 500) _defaultPwCache.clear();
@@ -652,6 +653,17 @@ async function updateStudentPassword(name, password) {
 
   const hashed = await hashPassword(password);
   exec('UPDATE students SET password = ?, password_changed_at = datetime(\'now\'), must_change_password = 0 WHERE name = ?',
+    [hashed, name]);
+  save();
+  return true;
+}
+
+// 重置为初始密码 123456（bcrypt hash；清除已修改密码标记）
+async function resetStudentPassword(name) {
+  const student = findStudent(name);
+  if (!student) return false;
+  const hashed = await hashPassword(DEFAULT_PASSWORD);
+  exec('UPDATE students SET password = ?, password_changed_at = NULL, must_change_password = 0 WHERE name = ?',
     [hashed, name]);
   save();
   return true;
@@ -1530,7 +1542,7 @@ module.exports = {
   init, save, flush, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
   findStudentByStudentId, updateStudentRoster, updateStudentProfile,
-  updateStudentData, updateStudentStars, updateStudentMeta, updateStudentPassword, resetStudent,
+  updateStudentData, updateStudentStars, updateStudentMeta, updateStudentPassword, resetStudentPassword, resetStudent,
   getTeacherPassword, checkTeacherMustChangePassword, setTeacherPassword,
   createSession, validateSession, cleanupExpiredSessions, invalidateStudentSessions, updateSessionActivity,
   resetLabAssessment,

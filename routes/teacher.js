@@ -71,15 +71,16 @@ router.get('/students', async (req, res) => {
       });
     }
     const completion = total ? Math.round(done / total * 100) : 0;
+    const rawPw = String(s.password || '');
+    // 快判：默认明文/空密码、从未改过密码（password_changed_at 为空）均视为初始密码；
+    // 设置自定义密码时 updateStudentPassword 会写入 password_changed_at，重置默认时清空。
+    // 避免学生列表逐个 bcrypt 比对导致首屏慢。
+    const hasPassword = !!rawPw && rawPw !== db.DEFAULT_PASSWORD && !!s.password_changed_at;
     students.push({
       name: s.name, studentId: s.student_id || '', className: s.class_name || '',
       userRole: ['user', 'super', 'admin'].includes(String(s.user_role || '')) ? s.user_role : 'user',
       xp, completion, check, stars: JSON.parse(s.stars_data || '{}'),
-      // 只有“从未改过密码”的账号才需要 bcrypt 比对；已改过的一律视为自定义密码，
-      // 否则 48 个学生串行比 bcrypt 会把首屏拖到 20 秒
-      hasPassword: !!(s.password_changed_at || s.must_change_password !== 1)
-        ? true
-        : !(await db.isDefaultPassword(s.password)),
+      hasPassword,
       created_at: s.created_at,
       loginCount: s.login_count || 0,
       lastLoginDate: s.last_login_date || '',
@@ -320,20 +321,29 @@ router.put('/student/:name/grade', (req, res) => {
   res.json({ ok: true, data: { stars: result } });
 });
 
-// 设置/重置学生密码
+// 设置/重置学生密码：空串/缺省/'123456' = 重置为初始密码；其它走自定义密码强度校验
 router.put('/student/:name/password', async (req, res) => {
-  const { password } = req.body || {};
-  const pw = String(password || '').trim();
-  if (pw && pw.length < 8) {
-    return res.status(400).json({ ok: false, error: '密码至少 8 位，留空则清除密码（下次登录用初始密码）' });
+  const body = req.body || {};
+  const pw = body.password == null ? '' : String(body.password).trim();
+  if (pw === '' || pw === db.DEFAULT_PASSWORD) {
+    try {
+      const ok = await db.resetStudentPassword(req.params.name);
+      if (!ok) return res.status(404).json({ ok: false, error: '学生不存在' });
+    } catch (e) {
+      return res.status(400).json({ ok: false, error: e.message });
+    }
+    return res.json({ ok: true, data: { password: '', hasPassword: false } });
+  }
+  if (pw.length < 8) {
+    return res.status(400).json({ ok: false, error: '密码至少 8 位，且需包含大写字母、小写字母和数字' });
   }
   try {
-    const ok = await db.updateStudentPassword(req.params.name, pw || '123456');
+    const ok = await db.updateStudentPassword(req.params.name, pw);
     if (!ok) return res.status(404).json({ ok: false, error: '学生不存在' });
   } catch (e) {
     return res.status(400).json({ ok: false, error: e.message });
   }
-  res.json({ ok: true, data: { password: pw, hasPassword: !!pw } });
+  res.json({ ok: true, data: { password: pw, hasPassword: true } });
 });
 
 // 发放成就

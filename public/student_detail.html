@@ -234,7 +234,7 @@
   <div class="modal-box">
     <h3 id="modalTitle">设置密码</h3>
     <div class="sub" id="modalSub"></div>
-    <input id="modalInput" type="text" placeholder="新密码（至少 4 位）" maxlength="30">
+    <input id="modalInput" type="text" placeholder="新密码（至少 8 位，含大写字母、小写字母和数字）" maxlength="30">
     <div class="modal-actions">
       <button class="btn" id="modalCancel">取消</button>
       <button class="btn primary" id="modalOk">保存</button>
@@ -482,20 +482,25 @@ function openModal(title, sub, val, okLabel){
 
 async function setPassword(){
   const curState = student.isDefaultPassword ? '当前为初始密码 123456' : '当前已设置个人密码';
-  const val=await openModal('设置密码', '为学生「'+NAME+'」设置新密码。'+curState+'。留空 = 清除密码。', '', '保存');
+  const val=await openModal('设置密码', '为学生「'+NAME+'」设置新密码（至少 8 位，且需包含大写字母、小写字母和数字）。'+curState+'。留空 = 重置为初始密码 123456。', '', '保存');
   if(val===null) return;
-  if(val && val.length<4){ showToast('密码至少 4 位','error'); return; }
+  if(val){
+    if(val.length<8){ showToast('新密码至少 8 位','error'); return; }
+    if(!/[A-Z]/.test(val) || !/[a-z]/.test(val) || !/[0-9]/.test(val)){
+      showToast('新密码需要包含大写字母、小写字母和数字','error'); return;
+    }
+  }
   const res=await api('/api/teacher/student/'+encodeURIComponent(NAME)+'/password',{method:'PUT', body:JSON.stringify({password:val})});
   if(!res) return;
-  showToast(val? '已设置密码':'已清除密码','success');
+  showToast(val? '已设置密码':'已重置为初始密码 123456','success');
   loadStudent();
 }
 
 async function resetPwDefault(){
   if(!confirm('将「'+NAME+'」的密码重置为初始密码 123456？')) return;
-  const res=await api('/api/teacher/student/'+encodeURIComponent(NAME)+'/password',{method:'PUT', body:JSON.stringify({password:'123456'})});
+  const res=await api('/api/teacher/student/'+encodeURIComponent(NAME)+'/password',{method:'PUT', body:JSON.stringify({password:''})});
   if(!res) return;
-  showToast('已重置为 123456','success');
+  showToast('已重置为初始密码 123456','success');
   loadStudent();
 }
 
