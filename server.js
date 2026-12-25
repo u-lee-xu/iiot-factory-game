@@ -87,9 +87,13 @@ app.use((req, res, next) => {
 // ===== 星宇考核 / 教师后台：与数字教材分开 =====
 // 教材站只留 /textbook/；考核系统在 /xingyu/，教师后台在 /xingyu/teacher。
 // 旧地址保留 301，书签和 PPT 里的链接不会失效。
-// 数字教材自己的管理后台（学生名单、沙盒成绩、登录统计）
-app.get('/textbook/admin/login', (req, res) => res.sendFile(path.join(__dirname, 'public', 'teacher-login.html')));
-app.get('/textbook/admin', (req, res) => res.sendFile(path.join(__dirname, 'public', 'teacher.html')));
+// 数字教材自己的管理后台（学生名单、沙盒成绩、登录统计）——动态 HTML 不允许长缓存
+function sendHtmlNoCache(res, file) {
+  res.set('Cache-Control', 'no-cache');
+  res.sendFile(file);
+}
+app.get('/textbook/admin/login', (req, res) => sendHtmlNoCache(res, path.join(__dirname, 'public', 'teacher-login.html')));
+app.get('/textbook/admin', (req, res) => sendHtmlNoCache(res, path.join(__dirname, 'public', 'teacher.html')));
 app.get('/textbook/admin/', (req, res) => res.redirect(301, '/textbook/admin'));
 app.get('/teacher', (req, res) => res.redirect(301, '/textbook/admin'));
 app.get('/teacher.html', (req, res) => res.redirect(301, '/textbook/admin'));
@@ -115,18 +119,37 @@ app.use((req, res, next) => {
   if (!file.startsWith(path.join(__dirname, 'public') + path.sep)) return next();
   fs.access(file, fs.constants.R_OK, (err) => {
     if (err) return next();
+    res.set('Cache-Control', 'no-cache');
     res.sendFile(file);
   });
 });
 
-// 静态文件服务（禁用缓存，开发期刷新即生效）
-app.use(express.static(path.join(__dirname, 'public'), {
-  etag: false,
-  lastModified: false,
+// 静态资源缓存策略：生产环境按资源类型/版本参数分层；开发环境保持不缓存
+const PUBLIC_ROOT = path.join(__dirname, 'public');
+const IS_DEV = process.env.NODE_ENV === 'development';
+function staticCacheControl(req, filePath) {
+  if (IS_DEV) return 'no-store, no-cache, must-revalidate';
+  const rel = path.relative(PUBLIC_ROOT, filePath).split(path.sep).join('/');
+  const ext = path.extname(filePath).toLowerCase();
+  const url = (req && (req.originalUrl || req.url)) || '';
+  const hasVersion = /(?:\?|&)v=[^&]+/.test(url);
+  // HTML 每次协商（ETag / Last-Modified 命中可 304），不能 no-store
+  if (ext === '.html' || ext === '.htm') return 'no-cache';
+  // VitePress 带内容哈希的 assets；redraw 下文件名无哈希，不能 immutable
+  if (rel.startsWith('textbook/assets/redraw/')) return 'public, max-age=86400';
+  if (rel.startsWith('textbook/assets/')) return 'public, max-age=31536000, immutable';
+  // 根目录/教材目录的 JS/CSS/JSON：只有带 ?v= 的发布版本才长缓存；无版本靠 ETag 协商
+  if (ext === '.js' || ext === '.css' || ext === '.json') {
+    return hasVersion ? 'public, max-age=31536000, immutable' : 'no-cache';
+  }
+  // 图片/视频/PDF/字体等静态资源
+  return 'public, max-age=86400';
+}
+app.use(express.static(PUBLIC_ROOT, {
+  etag: true,
+  lastModified: true,
   setHeaders: (res, filePath) => {
-    if (filePath.endsWith('.html') || filePath.endsWith('.js') || filePath.endsWith('.css') || filePath.endsWith('.json')) {
-      res.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-    }
+    res.setHeader('Cache-Control', staticCacheControl(res.req, filePath));
   }
 }));
 

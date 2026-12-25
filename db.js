@@ -85,13 +85,66 @@ if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
 let db;
 let examDb;
 
-function save() {
+// 高频写入合并：页面浏览 5s、沙盒进度/工程 500ms；低频率关键写入仍立即落盘
+const SAVE_DEBOUNCE_MS = { labProgress: 500, labProject: 500, pageView: 5000 };
+let saveTimer = null;
+let saveDueAt = 0;
+let gameDbDirty = false;
+
+function clearSaveTimer() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  saveDueAt = 0;
+}
+function writeGameDbNow() {
   if (!db) return;
   const tmp = DB_PATH + '.tmp';
   fs.writeFileSync(tmp, Buffer.from(db.export()));
   fs.renameSync(tmp, DB_PATH);   // 原子替换，避免中途被杀损坏库
   try { fs.chmodSync(DB_PATH, 0o600); } catch (e) {}
 }
+// 立即落盘（账号/密码/权限/考试等关键写入，并顺带 flush 已 dirty 的高频写入）
+function save() {
+  if (!db) return;
+  clearSaveTimer();
+  writeGameDbNow();
+  gameDbDirty = false;
+}
+// 合并落盘：dirty 标记内存已变更，按最早到期时间安排一次全量写盘
+function scheduleSave(delayMs) {
+  if (!db) return;
+  const delay = Math.max(0, Number(delayMs) || 0);
+  if (delay === 0) { save(); return; }
+  gameDbDirty = true;
+  const due = Date.now() + delay;
+  if (saveTimer && saveDueAt <= due) return; // 已有更早的 flush 安排
+  if (saveTimer) clearTimeout(saveTimer);
+  saveDueAt = due;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    saveDueAt = 0;
+    if (!db || !gameDbDirty) return;
+    try { writeGameDbNow(); gameDbDirty = false; }
+    catch (e) { console.error('[db] 延迟落盘失败:', e.message); }
+  }, delay);
+  if (saveTimer.unref) saveTimer.unref(); // 不阻塞测试/短生命周期进程自然退出
+}
+// 同步 flush 所有 dirty 数据（测试/退出时调用）
+function flush() {
+  clearSaveTimer();
+  if (!db || !gameDbDirty) return false;
+  writeGameDbNow();
+  gameDbDirty = false;
+  return true;
+}
+let exitHooksInstalled = false;
+function installExitHooks() {
+  if (exitHooksInstalled) return;
+  exitHooksInstalled = true;
+  process.on('exit', () => { try { flush(); } catch (e) {} });
+  process.on('SIGINT', () => { try { flush(); } catch (e) {} process.exit(130); });
+  process.on('SIGTERM', () => { try { flush(); } catch (e) {} process.exit(143); });
+}
+installExitHooks();
 
 function saveExam() {
   if (!examDb) return;
@@ -139,6 +192,8 @@ function queryAll(sql, params) {
 }
 
 async function init() {
+  clearSaveTimer();
+  gameDbDirty = false;
   const initSqlJs = require('sql.js');
   const SQL = await initSqlJs();
 
@@ -1200,7 +1255,7 @@ function saveLabProgress(student, lab, data, audit) {
           VALUES (?, ?, ?, ?, ?, ?)`,
       [student, lab, doneCount, total, String(audit.ip || '').slice(0, 64), String(audit.ua || '').slice(0, 200)]);
   }
-  save();
+  scheduleSave(SAVE_DEBOUNCE_MS.labProgress);
   return getLabProgress(student, lab);
 }
 
@@ -1225,7 +1280,7 @@ function saveLabProject(student, lab, project) {
           project_json = excluded.project_json,
           updated_at = excluded.updated_at`,
     [student, lab || 'plc', json]);
-  save();
+  scheduleSave(SAVE_DEBOUNCE_MS.labProject);
   const row = queryOne('SELECT updated_at FROM lab_project WHERE student = ? AND lab = ?',
     [student, lab || 'plc']);
   return { updatedAt: row ? row.updated_at : null };
@@ -1457,7 +1512,7 @@ function recordPageView(path) {
         ON CONFLICT(path) DO UPDATE SET views = views + 1, updated_at = datetime('now','localtime')`, [path]);
   exec(`INSERT INTO page_views_daily (day, path, views) VALUES (?, ?, 1)
         ON CONFLICT(day, path) DO UPDATE SET views = views + 1`, [day, path]);
-  save();
+  scheduleSave(SAVE_DEBOUNCE_MS.pageView);
   return getPageView(path);
 }
 
@@ -1472,7 +1527,7 @@ function getPageViewDaily(days) {
 }
 
 module.exports = {
-  init, save, queryAll,
+  init, save, flush, queryAll,
   findStudent, createStudent, deleteStudent, listStudents,
   findStudentByStudentId, updateStudentRoster, updateStudentProfile,
   updateStudentData, updateStudentStars, updateStudentMeta, updateStudentPassword, resetStudent,

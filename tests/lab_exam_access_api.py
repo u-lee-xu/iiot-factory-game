@@ -440,6 +440,8 @@ def main():
               (d.get("meta") or {}).get("scores", {}).get(NORMAL_ASSESS) == 80, j)
         assert_step_absent_api(d, STEP_A, "非授权学生 A 卷")
         assert_step_absent_api(d, STEP_P, "非授权学生实操")
+        # saveLabProgress 为合并落盘（~500ms），等待后直接查磁盘
+        time.sleep(0.65)
         row = db_row(db_path, NAME_OTHER)
         if row:
             done_json = json.loads(row[0] or "{}")
@@ -475,6 +477,7 @@ def main():
               d.get("done", {}).get(NORMAL_STEP) == 1 and
               d.get("done", {}).get(NORMAL_ASSESS) == 1, j)
         assert_step_absent_api(d, STEP_P, "白名单张三实操")
+        time.sleep(0.65)
         row = db_row(db_path, NAME_ZHANG)
         if row:
             m = json.loads(row[2] or "{}")
